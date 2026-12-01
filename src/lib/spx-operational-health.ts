@@ -42,8 +42,13 @@ const rowToRecord = (row: HealthRow): SpxOperationalHealthRecord => ({
 
 export const classifySpxOperationalFailure = (error: unknown, fallback = "UNEXPECTED_RUNTIME") => {
   const message = error instanceof Error ? error.message : String(error || "");
+  if (/too many subrequests/i.test(message)) return "WORKER_SUBREQUEST_LIMIT";
+  const sourceHttp = message.match(/\b(Yahoo|Cboe)\b[\s\S]*?\bHTTP\s+(\d{3})\b/i);
+  if (sourceHttp) return `${sourceHttp[1].toUpperCase()}_HTTP_${sourceHttp[2]}`;
+  if (/body exceeds its byte limit/i.test(message)) return "UPSTREAM_BODY_TOO_LARGE";
+  if (/Yahoo.*(?:cookie|crumb)/i.test(message)) return "YAHOO_SESSION_INVALID";
   if (/d1|sqlite|database/i.test(message)) return "D1_OPERATION_FAILED";
-  if (/timeout|abort/i.test(message)) return "UPSTREAM_TIMEOUT";
+  if (/timeout|timed out|abort/i.test(message)) return "UPSTREAM_TIMEOUT";
   if (/canonical.*gex|heatmap|gex/i.test(message)) return "CANONICAL_GEX_UNAVAILABLE";
   return fallback;
 };
@@ -53,10 +58,16 @@ export class D1SpxOperationalHealthStore {
 
   async begin(input: Pick<SpxOperationalHealthRecord, "tickId" | "job" | "runId" | "stage">, at: string) {
     await this.db.prepare(`
-      INSERT OR REPLACE INTO spx_operational_health (
+      INSERT INTO spx_operational_health (
         tick_id, job, run_id, status, stage, failure_code, alert_sent_at, created_at, updated_at
-      ) VALUES (?, ?, ?, 'STARTED', ?, NULL, NULL, COALESCE((SELECT created_at FROM spx_operational_health WHERE tick_id = ? AND job = ?), ?), ?)
-    `).bind(input.tickId, input.job, input.runId, input.stage, input.tickId, input.job, at, at).run();
+      ) VALUES (?, ?, ?, 'STARTED', ?, NULL, NULL, ?, ?)
+      ON CONFLICT(tick_id, job) DO UPDATE SET
+        run_id = excluded.run_id,
+        status = 'STARTED',
+        stage = excluded.stage,
+        failure_code = NULL,
+        updated_at = excluded.updated_at
+    `).bind(input.tickId, input.job, input.runId, input.stage, at, at).run();
   }
 
   async finish(input: Pick<SpxOperationalHealthRecord, "tickId" | "job" | "runId"> & {
@@ -77,6 +88,14 @@ export class D1SpxOperationalHealthStore {
       FROM spx_operational_health ORDER BY updated_at DESC LIMIT ?
     `).bind(Math.max(1, Math.min(limit, 100))).all<HealthRow>();
     return (result.results || []).map(rowToRecord);
+  }
+
+  async getTick(tickId: string) {
+    const row = await this.db.prepare(`
+      SELECT tick_id, job, run_id, status, stage, failure_code, alert_sent_at, created_at, updated_at
+      FROM spx_operational_health WHERE tick_id = ? AND job = 'MARKET_TICK'
+    `).bind(tickId).first<HealthRow>();
+    return row ? rowToRecord(row) : null;
   }
 
   async hasRecentAlert(job: SpxOperationalJob, cutoff: string) {

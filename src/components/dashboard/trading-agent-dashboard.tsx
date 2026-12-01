@@ -478,7 +478,7 @@ export function TradingAgentDashboard() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 flex flex-col gap-6">
-            <div className="rounded-[1.5rem] border-[0.75px] border-white/10 bg-black/40 backdrop-blur-md p-6 h-[500px] flex flex-col shadow-xl">
+            <div className="rounded-3xl border-[0.75px] border-white/10 bg-black/40 backdrop-blur-md p-6 h-[500px] flex flex-col shadow-xl">
               <h3 className="text-xl font-semibold mb-4 flex items-center gap-2 text-white/90">
                 <Activity className={`w-5 h-5 ${accent.icon}`} /> Agent Execution Logs
               </h3>
@@ -503,7 +503,7 @@ export function TradingAgentDashboard() {
             </div>
 
             {reportReady && (
-              <div className="rounded-[1.5rem] border-[0.75px] border-white/10 bg-white/[0.04] backdrop-blur-md p-6 shadow-xl overflow-y-auto max-h-[420px]">
+              <div className="rounded-3xl border-[0.75px] border-white/10 bg-white/4 backdrop-blur-md p-6 shadow-xl overflow-y-auto max-h-[420px]">
                 <h3 className="text-lg font-semibold mb-3 flex items-center gap-2 text-white">
                   <Briefcase className={`w-5 h-5 ${accent.icon}`} />
                   Report Preview
@@ -516,7 +516,7 @@ export function TradingAgentDashboard() {
           </div>
 
           <div className="flex flex-col gap-6">
-            <div className="rounded-[1.5rem] border-[0.75px] border-white/10 bg-black/40 backdrop-blur-md p-6 shadow-xl">
+            <div className="rounded-3xl border-[0.75px] border-white/10 bg-black/40 backdrop-blur-md p-6 shadow-xl">
               <h3 className="text-lg font-medium mb-4 text-white/90">Agent Type</h3>
 
               <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 mb-5">
@@ -570,7 +570,7 @@ export function TradingAgentDashboard() {
                     spellCheck={false}
                     value={ticker}
                     onChange={(e) => setTicker(isSerenity ? e.target.value : e.target.value.toUpperCase())}
-                    className={`w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 transition-colors ${isSerenity ? "" : "uppercase"} ${accent.focus}`}
+                    className={`w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-400 transition-colors ${isSerenity ? "" : "uppercase"} ${accent.focus}`}
                     placeholder={targetPlaceholder}
                     disabled={isRunning}
                   />
@@ -587,7 +587,7 @@ export function TradingAgentDashboard() {
               </div>
             </div>
 
-            <div className={`rounded-[1.5rem] border-[0.75px] ${reportReady ? "border-green-500/30 bg-green-500/5" : "border-white/10 bg-black/40"} backdrop-blur-md p-6 shadow-xl transition-colors duration-500`}>
+            <div className={`rounded-3xl border-[0.75px] ${reportReady ? "border-green-500/30 bg-green-500/5" : "border-white/10 bg-black/40"} backdrop-blur-md p-6 shadow-xl transition-colors duration-500`}>
               <h3 className="text-lg font-medium mb-4 text-white/90">Export Report</h3>
               <p className="text-sm text-white/50 mb-6">
                 Export the selected agent findings as Markdown or client-facing HTML.
@@ -623,7 +623,7 @@ export function TradingAgentDashboard() {
               </div>
             </div>
 
-            <div className="rounded-[1.5rem] border-[0.75px] border-white/10 bg-black/40 backdrop-blur-md p-6 shadow-xl">
+            <div className="rounded-3xl border-[0.75px] border-white/10 bg-black/40 backdrop-blur-md p-6 shadow-xl">
               <h3 className="text-lg font-medium mb-3 flex items-center gap-2 text-white/90">
                 <FileText className={`w-5 h-5 ${accent.icon}`} />
                 Decision Lens
@@ -636,7 +636,7 @@ export function TradingAgentDashboard() {
     </div>
 
     {isHtmlPreviewOpen && (
-      <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 sm:p-6 bg-black/80 backdrop-blur-xl pointer-events-auto">
+      <div className="fixed inset-0 z-200 flex items-center justify-center p-4 sm:p-6 bg-black/80 backdrop-blur-xl pointer-events-auto">
         <div className="w-full max-w-5xl h-[88vh] rounded-2xl border border-white/10 bg-[#111111] shadow-2xl flex flex-col overflow-hidden">
           <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-4 shrink-0">
             <div className="min-w-0">
@@ -674,7 +674,7 @@ export function TradingAgentDashboard() {
                 </div>
               </header>
 
-              <div className="max-w-none px-6 py-7 text-sm leading-7 text-slate-700 sm:px-10 sm:py-9 [&_a]:font-bold [&_a]:text-purple-700 [&_blockquote]:border-l-4 [&_blockquote]:border-purple-500 [&_blockquote]:bg-purple-50 [&_blockquote]:px-4 [&_blockquote]:py-3 [&_blockquote]:text-purple-900 [&_code]:rounded [&_code]:border [&_code]:border-slate-200 [&_code]:bg-slate-100 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_h1]:mb-5 [&_h1]:text-3xl [&_h1]:font-black [&_h1]:tracking-tight [&_h1]:text-slate-950 [&_h2]:mb-3 [&_h2]:mt-8 [&_h2]:border-b [&_h2]:border-slate-200 [&_h2]:pb-2 [&_h2]:text-xl [&_h2]:font-black [&_h2]:text-slate-950 [&_h3]:mb-2 [&_h3]:mt-6 [&_h3]:text-base [&_h3]:font-black [&_h3]:text-slate-800 [&_hr]:my-7 [&_hr]:border-slate-200 [&_li]:my-1.5 [&_ol]:mb-5 [&_ol]:ml-5 [&_ol]:list-decimal [&_p]:mb-4 [&_pre]:mb-5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-4 [&_pre_code]:border-0 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-slate-100 [&_strong]:text-slate-950 [&_ul]:mb-5 [&_ul]:ml-5 [&_ul]:list-disc">
+              <div className="max-w-none px-6 py-7 text-sm leading-7 text-slate-700 sm:px-10 sm:py-9 [&_a]:font-bold [&_a]:text-purple-700 [&_blockquote]:border-l-4 [&_blockquote]:border-purple-500 [&_blockquote]:bg-purple-50 [&_blockquote]:px-4 [&_blockquote]:py-3 [&_blockquote]:text-purple-900 [&_code]:rounded-sm [&_code]:border [&_code]:border-slate-200 [&_code]:bg-slate-100 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_h1]:mb-5 [&_h1]:text-3xl [&_h1]:font-black [&_h1]:tracking-tight [&_h1]:text-slate-950 [&_h2]:mb-3 [&_h2]:mt-8 [&_h2]:border-b [&_h2]:border-slate-200 [&_h2]:pb-2 [&_h2]:text-xl [&_h2]:font-black [&_h2]:text-slate-950 [&_h3]:mb-2 [&_h3]:mt-6 [&_h3]:text-base [&_h3]:font-black [&_h3]:text-slate-800 [&_hr]:my-7 [&_hr]:border-slate-200 [&_li]:my-1.5 [&_ol]:mb-5 [&_ol]:ml-5 [&_ol]:list-decimal [&_p]:mb-4 [&_pre]:mb-5 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-4 [&_pre_code]:border-0 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-slate-100 [&_strong]:text-slate-950 [&_ul]:mb-5 [&_ul]:ml-5 [&_ul]:list-disc">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{getCurrentReport()}</ReactMarkdown>
               </div>
             </article>

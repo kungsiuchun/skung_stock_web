@@ -139,7 +139,7 @@ const AICaptionTool = ({ isOpen, onClose }: AICaptionToolProps) => {
         event.preventDefault();
         onClose();
       }}
-      className="m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto overscroll-contain border-0 bg-transparent p-0 text-white backdrop:bg-black/80 backdrop:backdrop-blur-xl"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto overscroll-contain border-0 bg-transparent p-0 text-white backdrop:bg-black/80 backdrop:backdrop-blur-xl"
     >
           <motion.div
             initial={reducedMotion ? false : { opacity: 0, scale: 0.9, y: 20 }}

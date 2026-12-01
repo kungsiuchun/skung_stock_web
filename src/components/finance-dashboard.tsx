@@ -19,13 +19,13 @@ export function FinanceDashboard({ showChat = false, onCloseChat, onOpenChat }: 
       {storageNotice}
       <div className="flex items-center justify-between gap-3 text-white">
         <h1 className="text-lg font-semibold">AI 研究對話</h1>
-        <button type="button" onClick={onCloseChat} className="min-h-11 rounded-lg border border-white/20 px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">返回研究</button>
+        <button type="button" onClick={onCloseChat} className="min-h-11 rounded-lg border border-white/20 px-3 text-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-cyan-400">返回研究</button>
       </div>
       <FinanceChatPanel symbol={symbol} className="min-h-0 flex-1 rounded-xl border border-white/10" subtitle="查詢市場資料與研究問題" />
     </div>
   </div>;
 
-  return <div data-finance-workspace className="min-h-full overflow-visible bg-[#f5f6f8] p-3 text-slate-800 [color-scheme:light] lg:h-full lg:overflow-y-auto sm:p-5">
+  return <div data-finance-workspace className="min-h-full overflow-visible bg-[#f5f6f8] p-3 text-slate-800 scheme-light lg:h-full lg:overflow-y-auto sm:p-5">
     <div className="mx-auto max-w-[1600px]">
       {storageNotice}
       <FinanceWorkspaceToolbar symbol={symbol} onSymbolChange={setSymbol} onAnalyze={() => { void analyze(); }} loading={loading} history={history} onHistory={selectHistory} onClear={clearHistory} onChat={onOpenChat} />
@@ -39,7 +39,7 @@ export function FinanceDashboard({ showChat = false, onCloseChat, onOpenChat }: 
           <section aria-label={`${activeData.symbol} 價格與成交量`} className="order-1 min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4 xl:col-start-1 xl:row-start-1">
             <PriceVolumeChart key={activeData.symbol} data={activeData.chartData} symbol={activeData.symbol} rejectedBarCount={activeData.chartDataRejectedCount} lastValidDate={activeData.chartDataLastValidDate} partial={activeData.chartDataPartial} />
           </section>
-          <aside aria-label="研究快覽" className="order-3 min-w-0 space-y-3 xl:order-none xl:col-start-2 xl:row-span-2 xl:row-start-1">
+          <aside aria-label="研究快覽" className="order-3 min-w-0 space-y-3 xl:order-0 xl:col-start-2 xl:row-span-2 xl:row-start-1">
             <TraderRiskSnapshotCard data={activeData.chartData} rejectedBarCount={activeData.chartDataRejectedCount} />
             <FinanceWorkspaceSources />
           </aside>
@@ -50,7 +50,7 @@ export function FinanceDashboard({ showChat = false, onCloseChat, onOpenChat }: 
           <BarChart3 className="mb-3 h-7 w-7 text-blue-600" />
           <h2 className="text-lg font-semibold text-slate-900">選擇研究標的</h2>
           <p className="mt-2 text-sm text-slate-500">輸入代碼，查看價格、技術、期權與新聞。</p>
-          <div className="mt-5 flex flex-wrap justify-center gap-2">{["SPY", "AAPL", "NVDA", "BTC-USD"].map((ticker) => <button key={ticker} type="button" onClick={() => { void analyze(ticker); }} className="min-h-11 rounded-lg border border-slate-200 px-3 font-mono text-xs font-semibold hover:border-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">{ticker}</button>)}</div>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">{["SPY", "AAPL", "NVDA", "BTC-USD"].map((ticker) => <button key={ticker} type="button" onClick={() => { void analyze(ticker); }} className="min-h-11 rounded-lg border border-slate-200 px-3 font-mono text-xs font-semibold hover:border-blue-500 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600">{ticker}</button>)}</div>
         </div>
         <FinanceWorkspaceSources />
       </section>}

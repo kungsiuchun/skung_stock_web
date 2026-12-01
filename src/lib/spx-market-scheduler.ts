@@ -5,8 +5,8 @@ export const SPX_GEX_OPENING_COLLECTION_MINUTE_ET = 9 * 60 + 45;
 
 export const isRetryableSpxGexOpeningFailure = (failureCode: string) => [
   "NO_AUDITED_BLENDED_IV_CELLS", "INSUFFICIENT_OPENING_COVERAGE",
-  "GEX_COLLECTION_FAILED", "UPSTREAM_TIMEOUT", "CANONICAL_GEX_UNAVAILABLE",
-].includes(failureCode);
+  "GEX_COLLECTION_FAILED", "UPSTREAM_TIMEOUT", "CANONICAL_GEX_UNAVAILABLE", "YAHOO_SESSION_INVALID",
+].includes(failureCode) || /^(?:CBOE|YAHOO)_HTTP_(?:401|403|408|429|5\d\d)$/.test(failureCode);
 
 export interface SpxGexOpeningRetryState {
   slotId: string;

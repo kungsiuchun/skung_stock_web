@@ -82,8 +82,15 @@ const { startVite, stopProcessTree, waitForServer } = require('./helpers/browser
       assert.equal(await page.$eval('[data-overview-spot]', el => el.textContent), 'LIVE spot');
       const initialReads = requests.length;
       await page.evaluate(() => advanceClock(60_000)); // 16:00 regular / 13:00 early close.
+      await page.waitForNetworkIdle({ idleTime: 100, timeout: 5000 });
       assert.equal(await page.$eval('[data-pa-source-status]', el => el.dataset.paSourceStatus), 'READY');
-      await page.evaluate(() => advanceClock(540_001));
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await page.evaluate(() => advanceClock(70_000));
+        await page.waitForNetworkIdle({ idleTime: 100, timeout: 5000 });
+      }
+      assert.equal(requests.length, initialReads + 6, 'Each price consumer gets exactly three closing verification reads');
+      const closingReads = requests.length;
+      await page.evaluate(() => advanceClock(330_001));
       await page.waitForFunction(() => document.querySelector('[data-pa-source-status]')?.dataset.paSourceStatus === 'STALE');
       await page.waitForFunction(() => !document.querySelector('[data-spx-gex-pressure-live-spot="true"]'));
       await page.waitForFunction(() => document.querySelector('[data-overview-spot]')?.textContent === 'Canonical snapshot');
@@ -91,11 +98,11 @@ const { startVite, stopProcessTree, waitForServer } = require('./helpers/browser
       assert.match(await page.$eval('[data-pa-source-panel]', el => el.textContent), /Status STALE/);
       assert.equal(await page.$('[data-spx-gex-pressure-expected-move-status="STALE"]') !== null, true, 'EM must age with spot');
       assert.equal(await page.$('.spx-spot-live-pulse'), null, 'Every live pulse must stop');
-      assert.equal(requests.length, initialReads, 'Closing/expiry must not start extra requests');
+      assert.equal(requests.length, closingReads, 'Freshness expiry must not restart exhausted closing verification');
       assert.deepEqual(errors, []);
       await page.close();
     }
-    console.log('SPX close freshness DOM UAT passed: regular/early close, Compass/spot/EM/overview age together, no post-close API reads.');
+    console.log('SPX close freshness DOM UAT passed: regular/early close, three closing verification reads per consumer, Compass/spot/EM/overview age together, no reads after budget exhaustion.');
   } finally {
     await browser?.close();
     await stopProcessTree(server);

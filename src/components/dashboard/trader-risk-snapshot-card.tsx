@@ -46,7 +46,7 @@ export function TraderRiskSnapshotCard({ data, rejectedBarCount = 0 }: TraderRis
       </div>
 
       <details className="mt-2 border-t border-slate-100 text-xs text-slate-500">
-        <summary className="min-h-11 cursor-pointer py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">計算方式</summary>
+        <summary className="min-h-11 cursor-pointer py-3 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600">計算方式</summary>
         <p className="pb-2 leading-5">{snapshot.source}</p>
       </details>
     </div>

@@ -17,10 +17,10 @@ interface TechnicalData {
 export function TechnicalRadar({ data, loading }: { data: TechnicalData | null, loading: boolean }) {
   if (loading) {
     return (
-      <div className="bg-white border border-gray-100 shadow-sm rounded-3xl p-5 mb-6 animate-pulse">
-        <div className="h-4 w-32 bg-gray-200 rounded mb-4"></div>
-        <div className="h-10 w-full bg-gray-100 rounded mb-3"></div>
-        <div className="h-10 w-full bg-gray-100 rounded"></div>
+      <div className="bg-white border border-gray-100 shadow-xs rounded-3xl p-5 mb-6 animate-pulse">
+        <div className="h-4 w-32 bg-gray-200 rounded-sm mb-4"></div>
+        <div className="h-10 w-full bg-gray-100 rounded-sm mb-3"></div>
+        <div className="h-10 w-full bg-gray-100 rounded-sm"></div>
       </div>
     );
   }
@@ -59,7 +59,7 @@ export function TechnicalRadar({ data, loading }: { data: TechnicalData | null, 
                "bg-gray-50 border-gray-100";
 
   return (
-    <div className="bg-white border border-gray-100 shadow-sm rounded-3xl p-5 mb-6">
+    <div className="bg-white border border-gray-100 shadow-xs rounded-3xl p-5 mb-6">
       <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2 mb-4">
         <Crosshair className="w-4 h-4 text-blue-500" />
         技術指標雷達 (Tech Radar)
@@ -80,7 +80,7 @@ export function TechnicalRadar({ data, loading }: { data: TechnicalData | null, 
         <div className="p-3 rounded-xl border border-gray-100 bg-gray-50">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-gray-700">RSI (14天)</span>
-            <div className={`px-2 py-0.5 rounded text-[10px] font-bold ${rsiColor}`}>
+            <div className={`px-2 py-0.5 rounded-sm text-[10px] font-bold ${rsiColor}`}>
               {data.rsi_14} - {data.rsi_signal}
             </div>
           </div>

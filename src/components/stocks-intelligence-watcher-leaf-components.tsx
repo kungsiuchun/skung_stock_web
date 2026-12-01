@@ -99,7 +99,7 @@ export const ErrorBanner = ({ message, onRetry }: { message: string; onRetry?: (
   <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded-md border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-100">
     <span>{message}</span>
     {onRetry && (
-      <button type="button" onClick={onRetry} className="rounded border border-red-300/40 px-2 py-1 text-xs font-bold hover:bg-red-400/10">
+      <button type="button" onClick={onRetry} className="rounded-sm border border-red-300/40 px-2 py-1 text-xs font-bold hover:bg-red-400/10">
         Retry
       </button>
     )}
@@ -107,7 +107,7 @@ export const ErrorBanner = ({ message, onRetry }: { message: string; onRetry?: (
 );
 
 export const OptionsEmptyState = ({ expiry, onRetry }: { expiry?: string | null; onRetry?: () => void }) => (
-  <div className="flex min-h-[18rem] flex-col items-center justify-center rounded-md border border-slate-800 bg-slate-950/50 p-6 text-center">
+  <div className="flex min-h-72 flex-col items-center justify-center rounded-md border border-slate-800 bg-slate-950/50 p-6 text-center">
     <p className="text-sm font-black text-blue-100">No structured options data for this expiry</p>
     <p className="mt-2 max-w-md text-xs leading-5 text-slate-500">
       The active source has no supported payload for {formatExpiryDate(expiry, "long")} in this panel.
@@ -121,7 +121,7 @@ export const OptionsEmptyState = ({ expiry, onRetry }: { expiry?: string | null;
 );
 
 export const OptionsUnsupportedState = ({ title, reason, source }: { title: string; reason: string; source?: string | null }) => (
-  <div className="flex min-h-[14rem] flex-col items-center justify-center rounded-md border border-amber-500/25 bg-amber-500/5 p-6 text-center" data-options-unsupported>
+  <div className="flex min-h-56 flex-col items-center justify-center rounded-md border border-amber-500/25 bg-amber-500/5 p-6 text-center" data-options-unsupported>
     <p className="text-sm font-black text-amber-100">{title}</p>
     <p className="mt-2 max-w-lg text-xs leading-5 text-slate-400">{reason}</p>
     {source && <p className="mt-3 text-[0.7rem] font-bold uppercase tracking-wide text-slate-500">Source: {source}</p>}
@@ -216,7 +216,7 @@ export const OptionsResultProvenance = ({ result }: { result: NativeToolResult |
   const capturedAt = typeof provenance.capturedAt === "string" ? formatOptionsSourceTime(provenance.capturedAt) : "capture time unavailable";
   const methodology = typeof provenance.methodology === "string" ? provenance.methodology : "methodology unavailable";
   return (
-    <p className="mb-3 rounded border border-cyan-500/25 bg-cyan-500/5 px-3 py-2 text-[0.7rem] leading-5 text-cyan-100" data-options-result-provenance>
+    <p className="mb-3 rounded-sm border border-cyan-500/25 bg-cyan-500/5 px-3 py-2 text-[0.7rem] leading-5 text-cyan-100" data-options-result-provenance>
       Source: {provider} · Captured: {capturedAt} · Methodology: {methodology}
     </p>
   );
@@ -577,7 +577,7 @@ export const OhlcVolumeChart = ({
               {priceRangeLabel[range]}
             </button>
           ))}
-          <span className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-bold text-slate-400">
+          <span className="rounded-sm border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-bold text-slate-400">
             Updated {latestLabel}
           </span>
         </div>
@@ -594,7 +594,7 @@ export const OhlcVolumeChart = ({
         </div>
       </div>
       <div
-        className="relative min-h-[28rem] flex-1 px-3 pb-3 pt-2"
+        className="relative min-h-112 flex-1 px-3 pb-3 pt-2"
         onMouseLeave={() => setTooltip(null)}
       >
         <div ref={containerRef} className="h-full w-full" data-price-chart-surface />
@@ -710,7 +710,7 @@ export const StatsPanel = ({ result }: { result: NativeToolResult }) => {
         {metrics.map(([label, value]) => (
           <div key={label} className="min-w-0 rounded-md border border-slate-800 bg-[#05080d] p-4">
             <dt className="text-[0.65rem] font-black uppercase tracking-[0.12em] text-slate-500">{label}</dt>
-            <dd className="mt-2 break-words text-lg font-black tabular-nums text-blue-100">{value}</dd>
+            <dd className="mt-2 wrap-break-word text-lg font-black tabular-nums text-blue-100">{value}</dd>
           </div>
         ))}
       </dl>
@@ -725,9 +725,9 @@ export const StatsPanel = ({ result }: { result: NativeToolResult }) => {
 };
 
 export const ToolTextSummary = ({ result }: { result: NativeToolResult }) => (
-  <div className="max-h-[28rem] overflow-auto rounded-md border border-slate-800 bg-slate-950 p-3 text-xs leading-5 text-slate-300">
+  <div className="max-h-112 overflow-auto rounded-md border border-slate-800 bg-slate-950 p-3 text-xs leading-5 text-slate-300">
     {(result.text || "No formatted summary was returned for this tool.").split("\n").filter(Boolean).slice(0, 8).map((line) => (
-      <p key={line} className="break-words">{line.replace(/^#+\s*/, "").replace(/\*\*/g, "")}</p>
+      <p key={line} className="wrap-break-word">{line.replace(/^#+\s*/, "").replace(/\*\*/g, "")}</p>
     ))}
   </div>
 );
@@ -750,7 +750,7 @@ export const ToolResultBlock = ({ result }: { result: NativeToolResult }) => {
       <iframe
         title={`${result.tool} result`}
         srcDoc={htmlSrcDoc(result)}
-        className="h-[28rem] w-full rounded-md border border-slate-800 bg-slate-950"
+        className="h-112 w-full rounded-md border border-slate-800 bg-slate-950"
         sandbox="allow-scripts allow-same-origin"
       />
     );

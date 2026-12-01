@@ -1,4 +1,4 @@
-import type { SpxGexTelegramSummary } from "./spx-gex-heatmap";
+import { SPX_GEX_CALCULATION_ENGINE_VERSION, type SpxGexTelegramSummary } from "./spx-gex-heatmap";
 import type { SpxExecutionPlan } from "./spx-execution-plan";
 
 export type SpxDecisionAction = "OPEN_CALL" | "OPEN_PUT" | "HOLD" | "CLOSE";
@@ -50,6 +50,7 @@ export interface SpxDecisionReplayEvidence {
     snapshotId: string;
     payloadHash: string;
     schemaVersion: number;
+    calculationEngineVersion?: number;
     provider: string;
     fallbackFrom: string | null;
     sourceTimestamp: string | null;
@@ -464,6 +465,9 @@ export function getCanonicalGexRiskDirective(
       reason: `canonical_gex_schema_mismatch:${evidence.schemaVersion}`,
     };
   }
+  if (evidence.calculationEngineVersion !== SPX_GEX_CALCULATION_ENGINE_VERSION) {
+    return { disposition: "VETO_TO_HOLD", reason: `canonical_gex_engine_mismatch:${evidence.calculationEngineVersion ?? "missing"}` };
+  }
   const freshness = snapshot.sourceFreshness.canonicalGex || snapshot.sourceFreshness.cboeD1;
   if (!freshness || freshness.status === "MISSING") {
     return { disposition: "VETO_TO_HOLD", reason: "canonical_gex_missing" };
@@ -763,6 +767,7 @@ export function formatTelegramDecisionMessage(input: TelegramDecisionMessageInpu
     if (riskGate.reason === "canonical_gex_missing") return "Canonical GEX 缺失，禁止方向性開倉";
     if (riskGate.reason === "canonical_gex_stale") return "Canonical GEX 超過 35 分鐘，禁止方向性開倉";
     if (riskGate.reason.startsWith("canonical_gex_schema_mismatch")) return "Canonical GEX schema 不相容，禁止方向性開倉";
+    if (riskGate.reason.startsWith("canonical_gex_engine_mismatch")) return "GEX 計算版本未通過目前校驗，禁止方向性開倉";
     if (riskGate.reason === "end_of_day_flatten") return "收市前策略平倉；不留策略過夜倉";
     if (riskGate.disposition === "REQUIRE_CLOSE") return "安全條件要求關閉現有持倉";
     return "安全條件未通過，方向性交易已否決";

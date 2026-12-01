@@ -29,6 +29,7 @@ import {
   CboeSpxGexDataClient,
   FallbackSpxGexDataClient,
   createSpxGexIntradayDataClient,
+  buildCboeCacheKey,
   parseCboeOptionSymbol,
   parseCboeSpxOptionsPayload,
 } from "../src/lib/spx-gex-cboe";
@@ -346,6 +347,29 @@ describe("SPX GEX intraday generation gate", () => {
 });
 
 describe("SPX GEX Black-Scholes exposure model", () => {
+  it("converts option-chain IV percentages exactly once, including below 3% and above 300%", () => {
+    for (const percent of [0.78, 1.56, 2, 2.1, 3, 3.01, 400]) {
+      const expiry = "2026-11-24";
+      const chain: SpxGexOptionChain = {
+        symbol: "SPX", spot: 7250, expiries: [expiry], selectedExpiry: expiry,
+        calls: [{ strike: 7250, openInterest: 100, impliedVolatility: percent }],
+        puts: [{ strike: 7250, openInterest: 40, impliedVolatility: percent }],
+      };
+      const heatmap = buildSpxGexHeatmapFromOptionChains({ generatedAt: "2026-11-24T20:00:00Z", chains: [chain] });
+      const cell = heatmap.cells[0];
+      const sigma = percent / 100;
+      const t = 1 / (365 * 24);
+      const d1 = (0.04 + sigma * sigma / 2) * Math.sqrt(t) / sigma;
+      const gamma = Math.exp(-d1 * d1 / 2) / (Math.sqrt(2 * Math.PI) * chain.spot * sigma * Math.sqrt(t));
+      const expected = Math.round(gamma * (100 - 40) * 100 * chain.spot ** 2 * 0.01);
+      assert.equal(cell.callRawIv, percent);
+      assert.equal(cell.callIvPercent, percent, `IV ${percent}% must remain a percentage`);
+      assert.equal(cell.callIv, sigma);
+      assert.equal(cell.netGex, expected);
+      assert.equal(cell.pricingQuality, "priced");
+    }
+  });
+
   it("produces finite GEX, DEX, VEX, and CEX values even at the 0DTE floor", () => {
     const exposure = calculateBlackScholesExposures({
       spot: 6000,
@@ -510,6 +534,16 @@ describe("SPX GEX Black-Scholes exposure model", () => {
 });
 
 describe("SPX GEX Cboe delayed source adapter", () => {
+  it("converts Cboe decimal IV to percent without guessing from magnitude", () => {
+    const chains = parseCboeSpxOptionsPayload({
+      timestamp: "2026-06-24 14:00:00", data: { current_price: 7365, options: [
+        cboeOption("SPXW260624C07365000", { iv: 0.02 }),
+        cboeOption("SPXW260624P07365000", { iv: 4 }),
+      ] },
+    }, { todayEt: "2026-06-24" });
+    assert.equal(chains[0].calls[0].impliedVolatility, 2);
+    assert.equal(chains[0].puts[0].impliedVolatility, 400);
+  });
   it("normalizes Cboe OCC-style symbols into expiry, side, and strike", () => {
     assert.deepEqual(parseCboeOptionSymbol("SPX260624C07365000"), {
       root: "SPX",
@@ -670,14 +704,21 @@ describe("SPX GEX Cboe delayed source adapter", () => {
         async getOptions0Dte() { return ""; },
         async getOptionsGex() { return ""; },
         async getOptionsChain() { return { ...fallbackChain, source: { provider: "yahoo", label: "Yahoo delayed fallback" } }; },
+        async getMarketContext() { throw new Error("Optional Yahoo enrichment must not consume the GEX request budget"); },
       },
     });
 
     const chain = await client.getOptionsChain();
     const quoteText = await client.getQuotes();
+    const context = await client.getMarketContext();
 
     assert.equal(chain.source?.label, "Yahoo delayed fallback");
     assert.ok(quoteText.includes("SPX"));
+    assert.equal(context.macroRegime, null);
+    assert.equal(context.breadth, null);
+    assert.equal(context.flow, null);
+    assert.equal(context.latestHeadline, null);
+    assert.match(context.warnings[0], /optional market-context enrichment skipped/);
   });
 
   it("does not call Yahoo market context when Cboe delayed source is healthy", async () => {
@@ -797,12 +838,31 @@ describe("SPX GEX Cboe delayed source adapter", () => {
     await assert.rejects(() => forceClient.getOptionsChain(), /forced Cboe refresh unavailable/);
   });
 
+  it("does not reuse stale Cboe chains normalized before the IV-unit fix", async () => {
+    const db = new MemoryD1();
+    const cache = new CboeD1Cache(db, { now: () => new Date("2026-06-24T14:00:00Z") });
+    await cache.write({
+      cacheKey: "SPX:CBOE_DELAYED:2026-06-24:600",
+      tradingDate: "2026-06-24", collectedMinuteEt: 600,
+      sourceTimestamp: "2026-06-24 14:00:00", spot: 7365.46,
+      chains: parseCboeSpxOptionsPayload(buildDenseCboePayload(), { todayEt: "2026-06-24" }),
+      pcrValue: 1, rawBytes: 1000, fetchMs: 10,
+    });
+    assert.equal(await cache.getLatestStaleCboeCacheForToday("2026-06-24"), null);
+    let fetches = 0;
+    const client = new CboeSpxGexDataClient({ db, now: () => new Date("2026-06-24T14:00:00Z"),
+      fetchJson: async () => { fetches++; throw new Error("source unavailable"); } });
+    await assert.rejects(client.getOptionsChain(), /source unavailable/);
+    assert.equal(fetches, 1);
+    assert.equal(db.cboeCache.size, 1, "Old cache evidence is preserved, not relabelled or deleted");
+  });
+
   it("ignores expired exact cache rows and refetches Cboe", async () => {
     const db = new MemoryD1();
     const cache = new CboeD1Cache(db, { now: () => new Date("2026-06-24T14:00:00Z") });
     const chains = parseCboeSpxOptionsPayload(buildDenseCboePayload(), { todayEt: "2026-06-24" }).slice(0, 5);
     await cache.write({
-      cacheKey: "SPX:CBOE_DELAYED:2026-06-24:600",
+      cacheKey: "SPX:CBOE_DELAYED:IV3:2026-06-24:600",
       tradingDate: "2026-06-24",
       collectedMinuteEt: 600,
       sourceTimestamp: "2026-06-24 05:12:52",
@@ -836,7 +896,7 @@ describe("SPX GEX Cboe delayed source adapter", () => {
     const cache = new CboeD1Cache(db, { now: () => new Date("2026-06-24T15:00:00Z") });
     const chains = parseCboeSpxOptionsPayload(buildDenseCboePayload(), { todayEt: "2026-06-24" }).slice(0, 5);
     await cache.write({
-      cacheKey: "SPX:CBOE_DELAYED:2026-06-24:600",
+      cacheKey: "SPX:CBOE_DELAYED:IV3:2026-06-24:600",
       tradingDate: "2026-06-24",
       collectedMinuteEt: 600,
       sourceTimestamp: "2026-06-24 05:12:52",
@@ -874,7 +934,7 @@ describe("SPX GEX Cboe delayed source adapter", () => {
     const cache = new CboeD1Cache(db);
 
     const written = await cache.write({
-      cacheKey: "SPX:CBOE_DELAYED:2026-06-24:600",
+      cacheKey: "SPX:CBOE_DELAYED:IV3:2026-06-24:600",
       tradingDate: "2026-06-24",
       collectedMinuteEt: 600,
       sourceTimestamp: "2026-06-24 05:12:52",
@@ -1670,6 +1730,7 @@ class MemoryD1Statement {
     if (this.query.includes("FROM spx_cboe_option_chain_cache") && this.query.includes("trading_date = ?")) {
       const rows = [...this.db.cboeCache.values()]
         .filter((row) => row.trading_date === this.values[0])
+        .filter((row) => !this.query.includes("cache_key GLOB ?") || String(row.cache_key).startsWith(String(this.values[1]).slice(0, -1)))
         .filter((row) => !this.query.includes("collected_minute_et = ?") || row.collected_minute_et === this.values[1])
         .sort((a, b) => Number(b.collected_minute_et) - Number(a.collected_minute_et) || String(b.created_at).localeCompare(String(a.created_at)));
       return (rows[0] || null) as T | null;
@@ -2193,6 +2254,43 @@ describe("SPX GEX intraday automation runner", () => {
     return { client, calls };
   };
 
+  it("fresh opening retries bypass Cboe cache and use audited Yahoo data when Cboe rejects access", async () => {
+    const db = new MemoryD1();
+    const fetchNow = new Date("2026-05-27T13:47:00Z");
+    const complete = completeOpeningClient();
+    const fallback: SpxGexDataClient = { ...complete.client, getOptionsChain: async expiry => ({
+      ...await complete.client.getOptionsChain!(expiry), source: { provider: "yahoo", label: "Yahoo delayed" },
+    }) };
+    const chains = await Promise.all(expiries.map(expiry => complete.client.getOptionsChain!(expiry)));
+    await new CboeD1Cache(db, { now: () => fetchNow }).write({
+      cacheKey: buildCboeCacheKey("2026-05-27", 585), tradingDate: "2026-05-27", collectedMinuteEt: 585,
+      spot: 6000, chains, createdAt: fetchNow.toISOString(), expiresAt: "2026-05-28T13:47:00Z",
+    });
+    let fetches = 0;
+    const dataClient = createSpxGexIntradayDataClient({ db, now: fetchNow,
+      cachePolicy: "force_refresh", allowStaleCache: false, fallback,
+      fetchJson: async () => { fetches++; throw new Error("HTTP 403"); },
+    });
+    await generateAndStoreSpxGexHeatmap({ db, dataClient, now: new Date("2026-05-27T13:45:00Z"), force: true });
+    assert.equal(fetches, 1, "Retry must attempt a fresh source read instead of taking the exact Cboe cache hit");
+    const stored = await readSpxGexHeatmap(db, "2026-05-27", 570);
+    assert.ok(stored);
+    assert.equal(stored.source.provider, "yahoo");
+    assert.equal(stored.source.fallbackFrom, "Cboe delayed");
+    assert.equal(getSpxGexOpeningCoverage(stored).pricedCount, 61);
+    assert.equal(stored.generatedAt, "2026-05-27T13:45:00.000Z");
+  });
+
+  it("fresh Yahoo fallback still rejects sparse opening coverage without persisting a baseline", async () => {
+    const db = new MemoryD1();
+    const dataClient = createSpxGexIntradayDataClient({ db, now: new Date("2026-05-27T13:47:00Z"),
+      cachePolicy: "force_refresh", allowStaleCache: false, fallback: createFakeDataClient().client,
+      fetchJson: async () => { throw new Error("HTTP 403"); },
+    });
+    await assert.rejects(generateAndStoreSpxGexHeatmap({ db, dataClient, now: new Date("2026-05-27T13:45:00Z"), force: true }), /INSUFFICIENT_OPENING_COVERAGE/);
+    assert.deepEqual(await listSpxGexHeatmapSessions(db, "2026-05-27"), []);
+  });
+
   it("rejects sparse opening data before persistence, then accepts a complete fresh retry", async () => {
     const db = new MemoryD1();
     const sparse = createFakeDataClient();
@@ -2279,7 +2377,7 @@ describe("SPX GEX intraday automation runner", () => {
     assert.deepEqual(nextSlot, { status: "generated", date: "2026-05-27", snapshotMinuteEt: 585, snapshotTimeEt: "09:45", collectedMinuteEt: 600, collectedTimeEt: "10:00" });
     assert.equal((await listSpxGexHeatmapSessions(db, "2026-05-27")).length, 2);
     assert.equal(calls.filter((call) => call === "get_quotes").length, 2);
-    assert.equal(calls.filter((call) => call.startsWith("get_options_chain")).length, 12);
+    assert.equal(calls.filter((call) => call.startsWith("get_options_chain")).length, 10);
     assert.deepEqual(lifecycleStages, ["FETCHED", "NORMALIZED", "PERSISTED"]);
   });
 
@@ -2288,7 +2386,7 @@ describe("SPX GEX intraday automation runner", () => {
     const { client, calls } = createFakeDataClient();
     const cache = new CboeD1Cache(db, { now: () => new Date("2026-05-27T14:00:00Z") });
     await cache.write({
-      cacheKey: "SPX:CBOE_DELAYED:2026-05-27:600",
+      cacheKey: "SPX:CBOE_DELAYED:IV3:2026-05-27:600",
       tradingDate: "2026-05-27",
       collectedMinuteEt: 600,
       sourceTimestamp: "2026-05-27 14:00:00",
@@ -2297,7 +2395,7 @@ describe("SPX GEX intraday automation runner", () => {
       pcrValue: 1.23,
     });
     await cache.write({
-      cacheKey: "SPX:CBOE_DELAYED:2026-05-27:615",
+      cacheKey: "SPX:CBOE_DELAYED:IV3:2026-05-27:615",
       tradingDate: "2026-05-27",
       collectedMinuteEt: 615,
       sourceTimestamp: "2026-05-27 14:15:00",
@@ -2589,12 +2687,12 @@ describe("SPX 0DTE pressure matrix", () => {
     const legacy = buildPressureSnapshot("2026-05-27T13:45:00.000Z", 6000, baselineValues);
     const currentA = buildPressureSnapshot("2026-05-27T14:00:00.000Z", 6002, currentValues);
     const currentB = buildPressureSnapshot("2026-05-27T14:15:00.000Z", 6004, currentValues);
-    legacy.source.calculationEngineVersion = 1;
-    currentA.source.calculationEngineVersion = 2;
-    currentB.source.calculationEngineVersion = 2;
+    legacy.source.calculationEngineVersion = 2;
+    currentA.source.calculationEngineVersion = 3;
+    currentB.source.calculationEngineVersion = 3;
     const pressure = buildSpxGexPressureMatrix([legacy, currentA, currentB]);
     assert.equal(pressure.baseline.snapshotTimeEt, "09:45");
-    assert.match(pressure.warnings.join(" "), /engine changed to v2/i);
+    assert.match(pressure.warnings.join(" "), /engine changed to v3/i);
   });
 
   it("shows only open, hourly, and latest major time ticks while preserving missing slots", () => {

@@ -2,7 +2,7 @@ import { RSI, BollingerBands, SMA, MACD, EMA } from 'technicalindicators';
 import { PERSONAS, ORCHESTRATOR_PROMPT, AUDIT_AGENT_PROMPT } from './prompts';
 import { readFinalSignalPerformance, readPendingFinalSignalOutcomes, updateFinalSignalOutcome, upsertFinalSignalOutcome, upsertRecapDay, type D1DatabaseLike } from '../src/lib/spx-recap-d1';
 import { generateAndStoreSpxGexHeatmap, getSpxGexGenerationStatus, readSpxGexHeatmap, SpxGexSnapshotValidationError, SpxGexOpeningCoverageError, toTelegramGexSummary, type SpxGexDataClient, type SpxGexHeatmapModel, type SpxGexTelegramSummary } from '../src/lib/spx-gex-heatmap';
-import { createCboeOnlySpxGexDataClient, createSpxGexIntradayDataClient } from '../src/lib/spx-gex-cboe';
+import { createSpxGexIntradayDataClient } from '../src/lib/spx-gex-cboe';
 import {
   applyRiskGate,
   applyPositionTransitionGuard,
@@ -2234,6 +2234,7 @@ const SPX_HEALTH_ALERT_DEDUP_MS = 30 * 60_000;
 const SPX_STALE_RUN_MS = 13 * 60_000;
 
 interface ScheduledRunOptions {
+  gexCollectionFailure?: string;
   force?: boolean;
   openingRetryAttempt?: 2 | 3;
   fetchNow?: Date;
@@ -3627,6 +3628,7 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
         snapshotId: canonicalGex.snapshotId,
         payloadHash: canonicalGex.payloadHash,
         schemaVersion: canonicalGex.schemaVersion,
+        calculationEngineVersion: canonicalGex.calculationEngineVersion,
         provider: canonicalGex.provider,
         fallbackFrom: canonicalGex.fallbackFrom,
         sourceTimestamp: canonicalGex.sourceTimestamp,
@@ -3659,6 +3661,11 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
       replayEvidence,
     });
     marketSnapshot.runMode = runMode;
+    if (options.gexCollectionFailure) {
+      marketSnapshot.facts['gex.collectionFailure'] = options.gexCollectionFailure;
+      marketDataQuality.warnings.push('本輪 GEX 採集失敗；沿用已存 canonical snapshot，保留其來源時間與 ID，仍受 35 分鐘 Risk Gate 限制。');
+      if (marketDataQuality.overallStatus === 'OK') marketDataQuality.overallStatus = 'WARN';
+    }
     marketDataQuality = applyRequiredSpxFreshnessGate(marketDataQuality, marketSnapshot.sourceFreshness, runMode);
     marketSnapshot.dataQuality = {
       status: marketDataQuality.overallStatus,
@@ -4245,14 +4252,11 @@ async function runSpxGexHeatmapGeneration(env: Env, now: Date = new Date(), opti
     && generationStatus.collectedMinuteEt === SPX_GEX_OPENING_COLLECTION_MINUTE_ET;
   const attempt = options.openingRetryAttempt || (isOpeningSlot ? 1 : 0);
   const occurredAt = () => (options.fetchNow || new Date()).toISOString();
-  const dataClient = options.openingRetryAttempt
-    ? createCboeOnlySpxGexDataClient({
-      db: env.SPX_RECAP_DB,
-      now: options.fetchNow || new Date(),
-      cachePolicy: 'force_refresh',
-      allowStaleCache: false,
-    })
-    : createSpxGexIntradayDataClient({ db: env.SPX_RECAP_DB, now });
+  const dataClient = createSpxGexIntradayDataClient({
+    db: env.SPX_RECAP_DB,
+    now: options.fetchNow || now,
+    ...(options.openingRetryAttempt ? { cachePolicy: 'force_refresh', allowStaleCache: false } as const : {}),
+  });
 
   try {
     await collectionStore.scheduleDate(generationStatus.etDateKey, occurredAt());
@@ -4373,11 +4377,18 @@ export async function reconcileMissedSpxScheduledWork(env: Env, now: Date, healt
   for (const runId of coverage.missingRunIds) {
     const scheduledAtMs = scheduledAtMsFromRunId(runId);
     if (!Number.isFinite(scheduledAtMs)) continue;
+    const observedTick = await health.getTick(operationalTickId(new Date(scheduledAtMs)));
+    if (observedTick?.status === 'STARTED'
+      && Date.parse(observedTick.updatedAt) > now.getTime() - SPX_STALE_RUN_MS) continue;
     const run = makeDecisionRunRecord(runId, new Date(scheduledAtMs), 'LIVE');
     if (!await decisionStore.beginRun(run)) continue;
     await appendDecisionLifecycle(decisionStore, run, 'SCHEDULED', { scheduledAt: run.scheduledAt, source: 'scheduler_watchdog' });
-    await completeDegradedDecisionRun(env, decisionStore, run, 'cron_invocation_missed', 'PREVIEW');
-    runIds.push(runId);
+    if (observedTick) {
+      await completeDegradedDecisionRun(env, decisionStore, run, `scheduled_tick_blocked:${observedTick.failureCode || observedTick.stage}`, 'PREVIEW');
+    } else {
+      await completeDegradedDecisionRun(env, decisionStore, run, 'cron_invocation_missed', 'PREVIEW');
+      runIds.push(runId);
+    }
   }
   if (gexSlotIds.length + runIds.length > 0) {
     await health.begin({ tickId, job: 'STALE_RECOVERY', runId: null, stage: 'MISSED_SLOT_RECONCILIATION' }, now.toISOString());
@@ -4387,7 +4398,10 @@ export async function reconcileMissedSpxScheduledWork(env: Env, now: Date, healt
   return { gexSlotIds, runIds };
 }
 
-export async function runSupervisedSpxMarketTick(env: Env, now: Date = new Date()) {
+export async function runSupervisedSpxMarketTick(env: Env, now: Date = new Date(), operations = {
+  collectGex: runSpxGexHeatmapGeneration,
+  trade: runLiveSpxDecisionRun,
+}) {
   if (!env.SPX_RECAP_DB) {
     console.error('[SPX_TICK] SPX_RECAP_DB binding is missing.');
     return { status: 'FAILED' as const, failureCode: 'D1_OPERATION_FAILED' };
@@ -4400,7 +4414,7 @@ export async function runSupervisedSpxMarketTick(env: Env, now: Date = new Date(
     await recoverStaleTradingRuns(env, now, health, tickId);
 
     await health.begin({ tickId, job: 'GEX_COLLECTION', runId: null, stage: 'STARTED' }, new Date().toISOString());
-    const gex = await runSpxGexHeatmapGeneration(env, now);
+    const gex = await operations.collectGex(env, now);
     await health.finish({
       tickId,
       job: 'GEX_COLLECTION',
@@ -4421,9 +4435,11 @@ export async function runSupervisedSpxMarketTick(env: Env, now: Date = new Date(
         }, new Date().toISOString());
         return { status: 'OPENING_RETRY_PENDING' as const, failureCode: gex.failureCode };
       }
-      await sendOperationalHealthAlert(env, health, tickId, 'GEX_COLLECTION', 'GEX 更新失敗；系統只會使用已持久化且新鮮的 snapshot，否則本輪會 fail-closed。');
-      await health.finish({ tickId, job: 'MARKET_TICK', runId: null, status: 'FAILED', stage: 'GEX_FAILED', failureCode: gex.failureCode }, new Date().toISOString());
-      return { status: 'FAILED' as const, failureCode: gex.failureCode };
+      await sendOperationalHealthAlert(env, health, tickId, 'GEX_COLLECTION', 'GEX 更新失敗；決策仍需通過已存 canonical snapshot 的品質與新鮮度檢查，缺失或過期時禁止方向性開倉。');
+      if (['WORKER_SUBREQUEST_LIMIT', 'D1_OPERATION_FAILED', 'D1_SAFETY_CUTOFF'].includes(gex.failureCode || '')) {
+        await health.finish({ tickId, job: 'MARKET_TICK', runId: null, status: 'FAILED', stage: 'GEX_FAILED', failureCode: gex.failureCode }, new Date().toISOString());
+        return { status: 'FAILED' as const, failureCode: gex.failureCode };
+      }
     }
 
     const marketStatus = getMarketScheduleStatus(now);
@@ -4433,12 +4449,16 @@ export async function runSupervisedSpxMarketTick(env: Env, now: Date = new Date(
         skipReason: marketStatus.skipReason || null,
       });
       if (skipped.status !== 'SKIPPED') throw new Error('outside-window decision run executed unexpectedly');
+      if (gex.status === 'FAILED') {
+        await health.finish({ tickId, job: 'MARKET_TICK', runId: null, status: 'FAILED', stage: 'GEX_FAILED', failureCode: gex.failureCode }, new Date().toISOString());
+        return { status: 'FAILED' as const, failureCode: gex.failureCode };
+      }
       await health.finish({ tickId, job: 'MARKET_TICK', runId: null, status: 'SUCCEEDED', stage: 'GEX_ONLY' }, new Date().toISOString());
       return { status: 'SUCCEEDED' as const, failureCode: null };
     }
 
     await health.begin({ tickId, job: 'TRADING', runId: null, stage: 'STARTED' }, new Date().toISOString());
-    const trading = await runLiveSpxDecisionRun(env, now);
+    const trading = await operations.trade(env, now, { gexCollectionFailure: gex.failureCode || undefined });
     await health.finish({
       tickId,
       job: 'TRADING',
@@ -4451,11 +4471,11 @@ export async function runSupervisedSpxMarketTick(env: Env, now: Date = new Date(
       tickId,
       job: 'MARKET_TICK',
       runId: trading.runId,
-      status: trading.status === 'FAILED' ? 'FAILED' : 'SUCCEEDED',
-      stage: 'TERMINAL',
-      failureCode: trading.failureCode,
+      status: trading.status === 'FAILED' || gex.status === 'FAILED' ? 'FAILED' : 'SUCCEEDED',
+      stage: gex.status === 'FAILED' ? 'GEX_FAILED_DECISION_COMPLETED' : 'TERMINAL',
+      failureCode: trading.failureCode || gex.failureCode,
     }, new Date().toISOString());
-    return { status: trading.status === 'FAILED' ? 'FAILED' as const : 'SUCCEEDED' as const, failureCode: trading.failureCode };
+    return { status: trading.status === 'FAILED' ? 'FAILED' as const : gex.status === 'FAILED' ? 'DEGRADED' as const : 'SUCCEEDED' as const, failureCode: trading.failureCode || gex.failureCode };
   } catch (error) {
     const failureCode = classifySpxOperationalFailure(error, 'MARKET_TICK_FAILED');
     console.error('[SPX_TICK] supervised tick failed', failureCode, error instanceof Error ? error.message : String(error));
@@ -4483,7 +4503,7 @@ const findNextSpxMarketSchedulerAlarmAt = (scheduledAtMs: number, nowMs: number)
 };
 
 export class SpxMarketScheduler {
-  constructor(private readonly state: SpxSchedulerStateHandle, private readonly env: Env) {}
+  constructor(private readonly state: SpxSchedulerStateHandle, private readonly env: Env, private readonly runTick = runSupervisedSpxMarketTick) {}
 
   private async readState() {
     const stored = await this.state.storage.get<SpxSchedulerState>(SPX_SCHEDULER_STORAGE_KEY);
@@ -4602,7 +4622,7 @@ export class SpxMarketScheduler {
 
     scheduler = { ...scheduler, lastStartedAt: scheduledAtMs, lastFailureCode: null, lastFailureAt: null };
     await this.writeState(scheduler);
-    const result = await runSupervisedSpxMarketTick(this.env, new Date(scheduledAtMs));
+    const result = await this.runTick(this.env, new Date(scheduledAtMs));
     if (result.status === 'OPENING_RETRY_PENDING') {
       const generation = getSpxGexGenerationStatus(new Date(scheduledAtMs));
       const retry = createSpxGexOpeningRetryState(
@@ -4620,6 +4640,10 @@ export class SpxMarketScheduler {
       scheduler = { ...scheduler, lastFailureCode: result.failureCode || 'MARKET_TICK_FAILED', lastFailureAt: nowMs };
       await this.writeState(scheduler);
       throw new Error(`SPX scheduler tick failed: ${scheduler.lastFailureCode}`);
+    }
+    if (result.status === 'DEGRADED') {
+      scheduler = await this.scheduleNext({ ...scheduler, lastSucceededAt: scheduledAtMs, lastFailureCode: result.failureCode, lastFailureAt: nowMs }, scheduledAtMs, nowMs);
+      return { status: 'DEGRADED' as const, scheduler };
     }
     scheduler = await this.scheduleNext({ ...scheduler, lastSucceededAt: scheduledAtMs }, scheduledAtMs, nowMs);
     return { status: 'SUCCEEDED' as const, scheduler };

@@ -2,6 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getSpxDisplayExpiryDelay, projectSpxDisplaySource } from "../src/lib/spx-display-freshness";
 import { resolveSpxGexExpectedMoveOverlay, resolveSpxGexZeroDteSpotContext } from "../src/lib/spx-gex-pressure-matrix";
+import { getSpxSessionFinalizationDelay } from "../src/lib/spx-price-action-compass";
+
+test("closing verification survives regular polling cutoff with three bounded reads", () => {
+  for (const [date, close] of [["2026-11-30", 960], ["2026-11-27", 780]] as const) {
+    const input = { selectedDate: date, tradingDate: date, minuteEt: close - 1, attempts: 0 };
+    assert.equal(getSpxSessionFinalizationDelay(input), 60_000);
+    assert.deepEqual([0, 1, 2, 3].map(attempts => getSpxSessionFinalizationDelay({ ...input, minuteEt: close, attempts })), [3_000, 15_000, 60_000, null]);
+    assert.equal(getSpxSessionFinalizationDelay({ ...input, minuteEt: close + 15 }), null);
+    assert.equal(getSpxSessionFinalizationDelay({ ...input, selectedDate: "2026-11-25" }), null);
+  }
+  assert.equal(getSpxSessionFinalizationDelay({ selectedDate: "2026-11-26", tradingDate: "2026-11-26", minuteEt: 960, attempts: 0 }), null);
+});
 
 const live = (sampleAt: string) => ({
   provider: "0dtespx", sessionState: "LIVE" as const, status: "READY" as const,

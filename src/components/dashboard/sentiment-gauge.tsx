@@ -68,7 +68,7 @@ export function SentimentGauge({
   const valPath = !hasScore || clampedScore === 0 ? "" : `M ${start.x} ${start.y} A ${radius} ${radius} 0 ${currentLargeArcFlag} 1 ${current.x} ${current.y}`;
 
   return (
-    <div className="bg-white border border-gray-100 rounded-3xl p-5 shadow-sm">
+    <div className="bg-white border border-gray-100 rounded-3xl p-5 shadow-xs">
       <div className="mb-4 flex items-start justify-between gap-4">
         <div>
           <div className="text-gray-400 text-xs font-bold uppercase tracking-widest">
@@ -84,7 +84,7 @@ export function SentimentGauge({
       </div>
 
       <div className="flex items-start gap-4">
-        <div className="relative h-[90px] w-[90px] flex-shrink-0 sm:h-[110px] sm:w-[110px]">
+        <div className="relative h-[90px] w-[90px] shrink-0 sm:h-[110px] sm:w-[110px]">
           <svg viewBox="0 0 130 130" className="h-full w-full">
             <defs>
               <linearGradient id="sentimentGaugeGradient" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -113,7 +113,7 @@ export function SentimentGauge({
                 <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                   <div className="min-w-0">
                     <div className="text-[11px] font-black text-gray-900">{component.label}</div>
-                    <div title={component.detail} className="mt-0.5 break-words text-[10px] font-semibold text-gray-500">{component.detail}</div>
+                    <div title={component.detail} className="mt-0.5 wrap-break-word text-[10px] font-semibold text-gray-500">{component.detail}</div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <span className={`rounded-full px-2 py-1 text-[9px] font-black uppercase ${statusClass(component.status)}`}>

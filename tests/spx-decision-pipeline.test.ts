@@ -480,7 +480,7 @@ test("directional Telegram is a compact decision card with Council votes and exe
       sourceFreshness: { ...snapshot.sourceFreshness, canonicalGex: { source: "fixture", observedAt: snapshot.snapshotAt, ageMs: 0, status: "OK" } },
       replayEvidence: {
         replayGrade: "NORMALIZED_CANONICAL", vendorRawPayloadsPersisted: false,
-        gex: { ...replayFixture.boardSnapshotEvidence, facts: {}, dataQuality: null },
+        gex: { ...replayFixture.boardSnapshotEvidence, calculationEngineVersion: 3, facts: {}, dataQuality: null },
         normalizedSeries: { spx15m: [], spx5m: [], spxD1: [], spxH1: [], vix15m: [], vix9d: [] },
       },
     }) },
@@ -776,6 +776,7 @@ test("directional CIO evidence that cites stale canonical GEX is vetoed to DEGRA
         snapshotId: "spx-gex:2026-07-13:870:fnv1a64:test",
         payloadHash: "fnv1a64:test",
         schemaVersion: 1,
+        calculationEngineVersion: 3,
         provider: "cboe",
         fallbackFrom: null,
         sourceTimestamp: "2026-07-13T18:00:00.000Z",
@@ -859,6 +860,7 @@ test("canonical GEX gate exposes missing/schema mismatch and permits a fresh fal
         snapshotId: "fallback-snapshot",
         payloadHash: "fallback-hash",
         schemaVersion: 1,
+        calculationEngineVersion: 3,
         provider: "yahoo",
         fallbackFrom: "Cboe delayed",
         sourceTimestamp: snapshot.snapshotAt,
@@ -881,6 +883,21 @@ test("canonical GEX gate exposes missing/schema mismatch and permits a fresh fal
     /schema_mismatch/,
   );
   assert.equal(getCanonicalGexRiskDirective(freshFallback, directional), null);
+  for (const version of [undefined, 1, 2, 4]) {
+    const incompatible = { ...freshFallback, replayEvidence: {
+      ...freshFallback.replayEvidence!,
+      gex: { ...freshFallback.replayEvidence!.gex!, calculationEngineVersion: version },
+    } };
+    assert.match(getCanonicalGexRiskDirective(incompatible, directional)?.reason || "", /engine_mismatch/);
+    assert.equal(getCanonicalGexRiskDirective(incompatible, { ...directional, action: "HOLD" }), null);
+    assert.equal(getCanonicalGexRiskDirective(incompatible, { ...directional, action: "CLOSE" }), null);
+  }
+  for (const minutes of [15, 30, 35]) {
+    assert.equal(getCanonicalGexRiskDirective({ ...freshFallback, sourceFreshness: {
+      ...freshFallback.sourceFreshness,
+      canonicalGex: { ...freshFallback.sourceFreshness.canonicalGex!, ageMs: minutes * 60_000 },
+    } }, directional), null, `retained canonical snapshot at ${minutes} minutes remains inside the existing gate`);
+  }
   const nonGexDecision = { ...directional, evidenceRefs: ["spx.last"] };
   for (const decision of [directional, nonGexDecision]) {
     assert.equal(getCanonicalGexRiskDirective({ ...freshFallback, replayEvidence: null }, decision)?.reason, "canonical_gex_missing");

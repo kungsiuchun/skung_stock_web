@@ -23,7 +23,7 @@ const CBOE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CBOE_CACHE_EXPIRY_COUNT = 5;
 const CBOE_CACHE_ROW_GUARD_BYTES = 1_800_000;
 const CBOE_CACHE_PROVIDER = "cboe";
-const CBOE_CACHE_KEY_PREFIX = "SPX:CBOE_DELAYED";
+const CBOE_CACHE_KEY_PREFIX = "SPX:CBOE_DELAYED:IV3";
 
 interface CboeFetchResult {
   payload: unknown;
@@ -116,7 +116,7 @@ const roundOptionalInteger = (value: unknown) => {
 const normalizeCboeIv = (value: unknown) => {
   const number = toOptionalNumber(value);
   if (number === null) return null;
-  return number <= 3 ? roundTo(number * 100, 2) : roundTo(number, 2);
+  return roundTo(number * 100, 2);
 };
 
 const todayEt = (now: Date) => {
@@ -333,11 +333,11 @@ export class CboeD1Cache {
     const row = await this.db
       .prepare(`
         SELECT * FROM spx_cboe_option_chain_cache
-        WHERE trading_date = ?
+        WHERE trading_date = ? AND cache_key GLOB ?
         ORDER BY collected_minute_et DESC, created_at DESC
         LIMIT 1
       `)
-      .bind(tradingDate)
+      .bind(tradingDate, `${CBOE_CACHE_KEY_PREFIX}:*`)
       .first<CboeCacheRow>();
     return row ? rowToCacheResult(row, "Cboe delayed cache stale") : null;
   }
@@ -631,14 +631,16 @@ export class FallbackSpxGexDataClient implements SpxGexDataClient {
 
   async getMarketContext(): Promise<SpxGexMarketContext> {
     const client = await this.selectedClient();
-    if (client === this.fallback && this.fallback.getMarketContext) return this.fallback.getMarketContext();
-
+    // Optional Yahoo tools fan out across the stock universe and exhaust the
+    // invocation before the required option-chain reads can complete.
     return {
       macroRegime: null,
       breadth: null,
       flow: null,
       latestHeadline: null,
-      warnings: ["Cboe delayed source selected; Yahoo market context skipped to keep heatmap generation independent of Yahoo crumb/4xx failures."],
+      warnings: [client === this.fallback
+        ? "Yahoo fallback selected; optional market-context enrichment skipped to keep GEX collection within the Worker request budget."
+        : "Cboe delayed source selected; Yahoo market context skipped to keep heatmap generation independent of Yahoo crumb/4xx failures."],
     };
   }
 
@@ -666,14 +668,19 @@ export const createSpxGexIntradayDataClient = (options: {
   db?: D1DatabaseLike;
   fetchJson?: FetchJson;
   now?: Date | (() => Date);
+  cachePolicy?: SpxGexCboeCachePolicy;
+  allowStaleCache?: boolean;
+  fallback?: SpxGexDataClient;
 } = {}) => {
   const primary = createCboeOnlySpxGexDataClient({
       db: options.db,
       fetchJson: options.fetchJson,
       now: options.now,
+      cachePolicy: options.cachePolicy,
+      allowStaleCache: options.allowStaleCache,
     });
   return new FallbackSpxGexDataClient({
     primary,
-    fallback: new NativeSpxGexYahooClient(),
+    fallback: options.fallback || new NativeSpxGexYahooClient(),
   });
 };

@@ -181,7 +181,7 @@ function AuditTimeline({ items, onSelect }: { items: TimelineItem[]; onSelect: (
               <button
                 type="button"
                 onClick={() => onSelect(item.id)}
-                className={`absolute -left-[7px] top-1 h-3.5 w-3.5 border border-[#101118] ${meta.dot}`}
+                className={`absolute left-[-7px] top-1 h-3.5 w-3.5 border border-[#101118] ${meta.dot}`}
                 aria-label={`查看 ${item.time} 詳細報告`}
               />
               <div className="border border-white/10 bg-[#0b0c11] p-3 hover:border-amber-500/35">
@@ -216,7 +216,7 @@ function KpiCard({
   icon: React.ReactNode;
 }) {
   return (
-    <div className={`min-h-[7.5rem] border ${accent} bg-[#101118] px-5 py-4 shadow-2xl shadow-black/20`}>
+    <div className={`min-h-30 border ${accent} bg-[#101118] px-5 py-4 shadow-2xl shadow-black/20`}>
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-zinc-500">{label}</p>
         <div className="text-zinc-500">{icon}</div>
@@ -334,7 +334,7 @@ export function SPXRecapPage() {
                 aria-label="SPX recap date"
                 value={selectedDate}
                 onChange={(event) => void fetchRecap(event.target.value, rangeFrom, rangeTo)}
-                className="min-w-[9.5rem] bg-transparent text-white outline-none"
+                className="min-w-38 bg-transparent text-white outline-hidden"
                 disabled={loading || !data?.availableDates.length}
               >
                 {(data?.availableDates || []).map((date) => (
@@ -436,7 +436,7 @@ export function SPXRecapPage() {
                     aria-label="Range start date"
                     value={rangeFrom}
                     onChange={(event) => setRangeFrom(event.target.value)}
-                    className="h-9 border border-white/10 bg-[#08090d] px-3 text-xs font-bold text-white outline-none"
+                    className="h-9 border border-white/10 bg-[#08090d] px-3 text-xs font-bold text-white outline-hidden"
                     disabled={!data?.availableDates.length}
                   >
                     {(data?.availableDates || []).slice().reverse().map((date) => (
@@ -449,7 +449,7 @@ export function SPXRecapPage() {
                     aria-label="Range end date"
                     value={rangeTo}
                     onChange={(event) => setRangeTo(event.target.value)}
-                    className="h-9 border border-white/10 bg-[#08090d] px-3 text-xs font-bold text-white outline-none"
+                    className="h-9 border border-white/10 bg-[#08090d] px-3 text-xs font-bold text-white outline-hidden"
                     disabled={!data?.availableDates.length}
                   >
                     {(data?.availableDates || []).slice().reverse().map((date) => (
@@ -561,7 +561,7 @@ export function SPXRecapPage() {
             </section>
 
             <section className="mb-5 grid grid-cols-1 items-stretch gap-5 xl:grid-cols-[1.35fr_0.65fr]">
-              <div className="flex min-h-[28rem] flex-col border border-white/10 bg-[#101118] p-4">
+              <div className="flex min-h-112 flex-col border border-white/10 bg-[#101118] p-4">
                 <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-2 text-sm font-black text-white">
                     <ListFilter className="h-4 w-4 text-amber-300" />
@@ -571,7 +571,7 @@ export function SPXRecapPage() {
                     aria-label="Callout status filter"
                     value={statusFilter}
                     onChange={(event) => setStatusFilter(event.target.value as TimelineStatus | "all")}
-                    className="h-9 border border-white/10 bg-[#08090d] px-3 text-xs font-bold text-white outline-none"
+                    className="h-9 border border-white/10 bg-[#08090d] px-3 text-xs font-bold text-white outline-hidden"
                   >
                     <option value="all" className="bg-[#101118]">全部狀態</option>
                     {Object.entries(statusMeta).map(([status, meta]) => (
@@ -581,7 +581,7 @@ export function SPXRecapPage() {
                     ))}
                   </select>
                 </div>
-                <div className="min-h-[24rem] flex-1 overflow-auto border border-white/10">
+                <div className="min-h-96 flex-1 overflow-auto border border-white/10">
                   <table className="w-full min-w-[720px] text-left text-xs">
                     <thead className="sticky top-0 bg-[#0b0c11] text-zinc-500">
                       <tr>
@@ -595,7 +595,7 @@ export function SPXRecapPage() {
                     </thead>
                     <tbody>
                       {filteredTimeline.map((item) => (
-                        <tr key={item.id} className="border-t border-white/5 hover:bg-white/[0.03]">
+                        <tr key={item.id} className="border-t border-white/5 hover:bg-white/3">
                           <td className="px-3 py-2 font-mono text-zinc-300">{item.time}</td>
                           <td className={`px-3 py-2 font-bold ${statusMeta[item.status].text}`}>{statusMeta[item.status].label}</td>
                           <td className="px-3 py-2 text-zinc-400">{item.positionSide || "NONE"}</td>
@@ -653,7 +653,7 @@ export function SPXRecapPage() {
                   </thead>
                   <tbody>
                     {analyticsDays.map((day) => (
-                      <tr key={day.date} className="border-t border-white/5 hover:bg-white/[0.03]">
+                      <tr key={day.date} className="border-t border-white/5 hover:bg-white/3">
                         <td className="px-3 py-2 font-mono text-zinc-200">{day.date}</td>
                         <td className="px-3 py-2">{day.totalCallouts}</td>
                         <td className="px-3 py-2">{day.tradesTaken}</td>

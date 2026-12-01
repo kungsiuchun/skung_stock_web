@@ -298,6 +298,38 @@ const sharedCacheLoad = (sampleMs: number, price: number, expectedMove: number) 
 };
 
 describe("SPX shared 0DTESPX cache", () => {
+  it("waits for a session transition instead of returning a fresh pre-close snapshot", async () => {
+    const db = new SharedCacheMemoryD1();
+    const close = Date.parse("2026-09-09T20:00:00Z");
+    await resolveSpxZeroDteSharedCache({ db, tradingDate: "2026-09-09", nowMs: close - 30_000,
+      load: async () => sharedCacheLoad(close - 30_000, 6000, 20) });
+    const background: Promise<unknown>[] = [];
+    const result = await resolveSpxZeroDteSharedCache({ db, tradingDate: "2026-09-09", nowMs: close + 1,
+      waitUntil: p => background.push(p),
+      load: async () => { const loaded = sharedCacheLoad(close, 6001, 21); return { ...loaded, session: { ...loaded.session, state: "CLOSED" } }; } });
+    assert.equal(result.session.state, "CLOSED");
+    assert.equal(result.value!.latestSampleAt, new Date(close).toISOString());
+    assert.equal(background.length, 0, "The closing response must contain the completed refresh");
+  });
+
+  it("preserves a background refresh failure for subsequent readers and clears it on recovery", async () => {
+    const db = new SharedCacheMemoryD1();
+    const start = Date.parse("2026-09-09T14:00:00Z");
+    const date = "2026-09-09";
+    await resolveSpxZeroDteSharedCache({ db, tradingDate: date, nowMs: start, load: async () => sharedCacheLoad(start, 6000, 20) });
+    const background: Promise<unknown>[] = [];
+    await resolveSpxZeroDteSharedCache({ db, tradingDate: date, nowMs: start + 61_000,
+      waitUntil: p => background.push(p), load: async () => { throw new ZeroDteSpxError("ZERO_DTE_SPX_STALE"); } });
+    await Promise.all(background);
+    const next = await resolveSpxZeroDteSharedCache({ db, tradingDate: date, nowMs: start + 62_000,
+      waitUntil: p => background.push(p), load: async () => sharedCacheLoad(start + 60_000, 6001, 21) });
+    assert.equal(next.cache.refreshError, "ZERO_DTE_SPX_STALE");
+    await Promise.all(background);
+    const recovered = await resolveSpxZeroDteSharedCache({ db, tradingDate: date, nowMs: start + 63_000,
+      load: async () => { throw new Error("fresh hit must not fetch"); } });
+    assert.equal(recovered.cache.refreshError, undefined);
+  });
+
   it("serves one D1 snapshot to readers and performs one stale-while-revalidate refresh", async () => {
     const db = new SharedCacheMemoryD1();
     const date = "2026-09-09";
@@ -544,6 +576,34 @@ describe("SPX Price Action Compass detector", () => {
 });
 
 describe("SPX Price Action Compass API", () => {
+  it("checks live samples against receipt time after slow requests without widening freshness limits", async (t) => {
+    const start = Date.parse("2026-11-23T16:00:00.000Z");
+    let clock = start;
+    let sampleAgeMs = 0;
+    t.mock.method(Date, "now", () => clock);
+    t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+      clock += 4_000;
+      if (String(input).endsWith("/market-data/sessions")) {
+        return Response.json({ "2026-11-23": sessionMetadata(start - 3_600_000, start + 3_600_000, { current: true }) });
+      }
+      return Response.json([{ datetimeUnix: (clock - sampleAgeMs) / 1_000, spx: "6000", spxExpectedMove: "25" }]);
+    });
+    for (const query of ["timeframe=5m", "view=price-overlay"]) {
+      for (const age of [0, 600_001, -5_001]) {
+        clock = start;
+        sampleAgeMs = age;
+        const response = await getSpxPriceActionCompassApi({
+          request: new Request(`https://example.com/api/spx-price-action-compass?${query}&date=2026-11-23`),
+          env: { ZERO_DTE_SPX_API_TOKEN: "secret-token" },
+        });
+        const body = await response.json() as { errorCode?: string; source: { priceAgeMs: number } };
+        assert.equal(response.status, age === 0 ? 200 : 502, `${query}, sample age ${age}ms after receipt`);
+        if (age === 0) assert.equal(body.source.priceAgeMs, 0);
+        else assert.equal(body.errorCode, "ZERO_DTE_SPX_STALE");
+      }
+    }
+  });
+
   it("bounds dated Yahoo history to the selected ET session and excludes later candles", async () => {
     const priorFetch = globalThis.fetch;
     const times = ["2026-07-09T14:00:00Z", "2026-07-10T14:00:00Z", "2026-07-13T14:00:00Z"].map(t => Date.parse(t) / 1000);

@@ -6,6 +6,12 @@
 - English interface, dark by default, optional light mode. Reports default to
   Traditional Chinese, with English available. Avoid black-box buy scores and
   invented price targets. Source dates, gaps and manual invalidation stay visible.
+- Watcher uses Solid Glass-inspired neutral surfaces, edge highlights and layered
+  shadows in both themes. Keep financial direction/status colours semantic, chart
+  palettes aligned with workspace tokens, and dense data surfaces legible.
+- Tailwind 4 requires Safari 16.4+, Chrome 111+ or Firefox 128+. Validate both
+  themes at mobile, tablet and desktop widths; retain visible keyboard focus and
+  forced-colours boundaries when shadows disappear.
 - Preserve legacy Finance, Trading Agent, Breadth, Rotation, Rates, Portfolio and
   SPX routes. Workspace hash parameters preserve symbol, tab, range and expiry.
   Portfolio v1 shares retain their inputs but require explicit migration to v2

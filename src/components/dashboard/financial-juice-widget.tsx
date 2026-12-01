@@ -14,7 +14,7 @@ export function FinancialJuiceWidget() {
   });
 
   return (
-    <div className="mt-6 rounded-3xl border border-gray-100 bg-white p-5 shadow-sm">
+    <div className="mt-6 rounded-3xl border border-gray-100 bg-white p-5 shadow-xs">
       <div className="mb-4 text-xs font-bold uppercase tracking-widest text-gray-400">
         實時財經動態 (FinancialJuice)
       </div>

@@ -28,7 +28,7 @@ Keep this root file limited to repository-wide rules. Feature contracts live in
 
 ## Project and commands
 
-SIU'S Portfolio is React + TypeScript + Vite + TailwindCSS with Cloudflare Pages
+SIU'S Portfolio is React 19 + TypeScript + Vite + TailwindCSS 4 with Cloudflare Pages
 Functions. See the relevant feature guide for data sources and storage contracts.
 
 ```powershell

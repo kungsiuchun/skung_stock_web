@@ -218,7 +218,7 @@ export function FinanceChatPanel({
               name="analysis-strategy"
               value={selectedStrategy}
               onChange={(e) => setSelectedStrategy(e.target.value)}
-              className="min-h-11 w-full appearance-none rounded-lg border border-white/10 bg-[#1b2230] px-3 pr-9 text-xs font-bold text-white outline-none transition-[border-color,box-shadow] focus:border-blue-400 focus:ring-2 focus:ring-blue-500/30"
+              className="min-h-11 w-full appearance-none rounded-lg border border-white/10 bg-[#1b2230] px-3 pr-9 text-xs font-bold text-white outline-hidden transition-[border-color,box-shadow] focus:border-blue-400 focus:ring-2 focus:ring-blue-500/30"
             >
               {STRATEGY_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -289,7 +289,7 @@ export function FinanceChatPanel({
                       </div>
                     )}
 
-                    <div className="whitespace-pre-wrap rounded-2xl rounded-bl-md border border-white/10 bg-white/[0.06] px-4 py-3 text-sm leading-relaxed text-white/90">
+                    <div className="whitespace-pre-wrap rounded-2xl rounded-bl-md border border-white/10 bg-white/6 px-4 py-3 text-sm leading-relaxed text-white/90">
                       {msg.content}
                     </div>
                   </div>
@@ -300,7 +300,7 @@ export function FinanceChatPanel({
 
           {loading && (
             <div role="status" className="flex justify-start">
-              <div className="flex items-center gap-2 rounded-2xl rounded-bl-md border border-white/10 bg-white/[0.06] px-4 py-2.5">
+              <div className="flex items-center gap-2 rounded-2xl rounded-bl-md border border-white/10 bg-white/6 px-4 py-2.5">
                 <Loader2 className="h-4 w-4 animate-spin text-blue-300" />
                 <span className="text-sm font-medium text-white/45">Thinking and calling tools...</span>
               </div>
@@ -319,7 +319,7 @@ export function FinanceChatPanel({
             placeholder="Type your question... (e.g. 分析 MSFT)"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-4 py-3 text-sm font-medium text-white outline-none transition placeholder:text-white/25 focus:border-blue-400 focus:ring-2 focus:ring-blue-500/30"
+            className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-4 py-3 text-sm font-medium text-white outline-hidden transition placeholder:text-white/25 focus:border-blue-400 focus:ring-2 focus:ring-blue-500/30"
             onKeyDown={(e) => e.key === "Enter" && handleSend()}
             disabled={loading}
           />
@@ -342,8 +342,8 @@ export default function FinanceChatTool({ isOpen, onClose, symbol }: FinanceChat
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      <button className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} aria-label="Close chat" />
+    <div className="fixed inset-0 z-100 flex items-center justify-center p-4">
+      <button className="absolute inset-0 bg-black/60 backdrop-blur-xs" onClick={onClose} aria-label="Close chat" />
       <FinanceChatPanel symbol={symbol} onClose={onClose} className="relative z-10 h-[88vh] w-full max-w-5xl rounded-2xl border border-white/10 shadow-2xl" />
     </div>
   );

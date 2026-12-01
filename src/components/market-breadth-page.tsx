@@ -152,14 +152,14 @@ export function MarketBreadthPanel({ variant = "standalone" }: MarketBreadthPane
         <header className={standalone ? "border-b border-zinc-700 pb-5" : "siw-spx-market-breadth-header"}>
           <div className={standalone ? "flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between" : "siw-spx-market-breadth-heading"}>
             <div>
-              {standalone && <a href={getHashForView("work-gallery")} className="mb-5 inline-flex min-h-11 items-center gap-2 text-[0.68rem] font-bold uppercase tracking-[0.16em] text-zinc-500 transition-colors hover:text-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"><ArrowLeft className="h-3.5 w-3.5" /> Market Lab</a>}
+              {standalone && <a href={getHashForView("work-gallery")} className="mb-5 inline-flex min-h-11 items-center gap-2 text-[0.68rem] font-bold uppercase tracking-[0.16em] text-zinc-500 transition-colors hover:text-amber-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-400"><ArrowLeft className="h-3.5 w-3.5" /> Market Lab</a>}
               <p className="text-[0.65rem] font-bold uppercase tracking-[0.22em] text-amber-500">Market internals / SPY universe</p>
               <h1 className={standalone ? "mt-2 text-2xl font-black tracking-[-0.055em] text-zinc-100 sm:text-4xl" : "siw-spx-market-breadth-title"}>S&amp;P 500 MARKET BREADTH</h1>
               <p className={standalone ? "mt-3 max-w-3xl text-xs leading-5 text-zinc-500" : "siw-spx-market-breadth-subtitle"}>
                 Daily participation, sector leadership, and long-term trend strength. EOD snapshot publishes after the provider's next-day window, not intraday.
               </p>
             </div>
-            <button type="button" disabled={loading} onClick={() => void load()} title="Reload the published EOD snapshot; this does not run the market-data job." className={standalone ? "inline-flex w-fit items-center gap-2 border border-amber-500/70 bg-amber-500/10 px-3 py-2 text-[0.68rem] font-bold uppercase tracking-[0.14em] text-amber-400 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400" : "siw-spx-market-breadth-refresh"}>
+            <button type="button" disabled={loading} onClick={() => void load()} title="Reload the published EOD snapshot; this does not run the market-data job." className={standalone ? "inline-flex w-fit items-center gap-2 border border-amber-500/70 bg-amber-500/10 px-3 py-2 text-[0.68rem] font-bold uppercase tracking-[0.14em] text-amber-400 hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-400" : "siw-spx-market-breadth-refresh"}>
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> {standalone ? "Reload EOD snapshot" : "Reload EOD"}
             </button>
           </div>
@@ -294,7 +294,7 @@ function SortableHeader({ label, sortKey, sort, onSort, numeric = false, sticky 
   const active = sort.key === sortKey;
   const Icon = active ? sort.direction === "asc" ? ArrowUp : ArrowDown : ArrowUpDown;
   return <th className={`bg-zinc-900 px-3 py-2.5 text-[0.61rem] font-black uppercase tracking-[0.08em] text-zinc-500 ${numeric ? "text-right" : "text-left"} ${sticky ? "sticky left-0 z-20" : ""}`}>
-    <button type="button" onClick={() => onSort(nextSort(sort, sortKey))} className={`inline-flex items-center gap-1 hover:text-amber-400 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 ${numeric ? "ml-auto" : ""}`}>
+    <button type="button" onClick={() => onSort(nextSort(sort, sortKey))} className={`inline-flex items-center gap-1 hover:text-amber-400 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-amber-400 ${numeric ? "ml-auto" : ""}`}>
       {label}<Icon className="h-3 w-3" />
     </button>
   </th>;
@@ -319,6 +319,6 @@ function StatusPanel({ tone, title, message, onRetry }: { tone: "empty" | "error
   return <div className={`mt-7 border p-6 ${errorTone ? "border-rose-500/60 bg-rose-500/10" : "border-amber-500/50 bg-amber-500/10"}`}>
     <p className={`text-xs font-black uppercase tracking-[0.14em] ${errorTone ? "text-rose-400" : "text-amber-400"}`}>{title}</p>
     <p className="mt-3 max-w-3xl text-sm leading-6 text-zinc-300">{message}</p>
-    <button type="button" onClick={() => void onRetry()} className="mt-5 border border-zinc-500 px-3 py-2 text-[0.68rem] font-bold uppercase tracking-[0.13em] text-zinc-200 hover:border-amber-400 hover:text-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">Retry</button>
+    <button type="button" onClick={() => void onRetry()} className="mt-5 border border-zinc-500 px-3 py-2 text-[0.68rem] font-bold uppercase tracking-[0.13em] text-zinc-200 hover:border-amber-400 hover:text-amber-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-400">Retry</button>
   </div>;
 }

@@ -19,7 +19,7 @@ const SIDE_IV_MODEL = "black_scholes_gamma_exposure";
 const BLENDED_IV_MODEL = "black_scholes_gamma_exposure_blended_iv";
 const BLENDED_IV_SOURCE_NOTE = "New snapshots use blended per-strike IV for gamma; raw call/put IV retained for audit. Snapshots without per-cell audit inputs are rejected as no data.";
 export const SPX_GEX_SNAPSHOT_SCHEMA_VERSION = 1 as const;
-export const SPX_GEX_CALCULATION_ENGINE_VERSION = 2 as const;
+export const SPX_GEX_CALCULATION_ENGINE_VERSION = 3 as const;
 
 export interface SpxGexQuote {
   ticker: string;
@@ -39,6 +39,7 @@ export interface SpxGexOptionLeg {
   ask?: number | null;
   volume?: number | null;
   openInterest?: number | null;
+  /** Percentage points from the source adapter: 2 means 2%, not decimal 2. */
   impliedVolatility?: number | null;
 }
 
@@ -778,9 +779,10 @@ const erf = (x: number) => {
 const normalCdf = (x: number) => 0.5 * (1 + erf(x / Math.SQRT2));
 
 const normalizeIv = (value: number | null | undefined) => {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
-  const decimal = value > 3 ? value / 100 : value;
-  return Math.min(5, Math.max(0.01, decimal));
+  // Black-Scholes and stored effective IV use decimals exclusively. Reject
+  // unsupported IV instead of guessing units or silently clamping valid low IV.
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 5) return null;
+  return value;
 };
 
 const rawIvValue = (value: number | null | undefined) => (
@@ -1029,7 +1031,7 @@ const resolveSideIv = (input: {
   }
 
   const rawIv = rawIvValue(input.leg.impliedVolatility);
-  const reportedIv = normalizeIv(rawIv);
+  const reportedIv = normalizeIv(rawIv === null ? null : rawIv / 100);
   if (reportedIv !== null) {
     return {
       side: input.side,
@@ -2738,7 +2740,9 @@ const buildFromStructuredChains = async (options: {
   if (selectedExpiries.length < DEFAULT_EXPIRY_COUNT) {
     throw new Error(`Expected ${DEFAULT_EXPIRY_COUNT} active expiries from front expiry ${frontExpiry}, got ${selectedExpiries.length}.`);
   }
-  const chains = await Promise.all(selectedExpiries.map((expiry) => options.dataClient.getOptionsChain!(expiry)));
+  const chains = await Promise.all(selectedExpiries.map((expiry) => expiry === frontChain.selectedExpiry
+    ? frontChain
+    : options.dataClient.getOptionsChain!(expiry)));
   const source = chains.find((chain) => chain.source)?.source;
   await options.onFetched?.({
     expiryCount: chains.length,
