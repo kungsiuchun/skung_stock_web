@@ -28,7 +28,7 @@ export function NewsFeed({ news }: NewsFeedProps) {
               <div className="flex justify-between items-start gap-4">
                 <div className="min-w-0 flex-1">
                    <div className="mb-1 flex flex-wrap items-center gap-2">
-                      <span className="text-[10px] font-bold text-blue-600 uppercase tracking-tighter bg-blue-100 px-1.5 py-0.5 rounded">
+                      <span className="text-[10px] font-bold text-blue-600 uppercase tracking-tighter bg-blue-100 px-1.5 py-0.5 rounded-sm">
                          {item.source || "News"}
                       </span>
                       <span className="text-[10px] font-mono text-gray-500">{item.time?.trim() || "發布時間未提供"}</span>
@@ -37,7 +37,7 @@ export function NewsFeed({ news }: NewsFeedProps) {
                     href={item.link} 
                     target="_blank" 
                     rel="noopener noreferrer"
-                    className="block break-words text-sm font-medium leading-relaxed text-gray-900 transition-colors group-hover:text-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+                    className="block wrap-break-word text-sm font-medium leading-relaxed text-gray-900 transition-colors group-hover:text-blue-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600"
                   >
                     {item.title}
                   </a>

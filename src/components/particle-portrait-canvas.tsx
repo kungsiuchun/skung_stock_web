@@ -70,7 +70,7 @@ export function ParticlePortraitCanvas({
   animate = true,
 }: ParticlePortraitCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const frameRef = useRef<number>();
+  const frameRef = useRef<number | undefined>(undefined);
   const particlesRef = useRef<Particle[]>([]);
   const mouseRef = useRef({ x: -9999, y: -9999, active: false });
   const startRef = useRef(0);

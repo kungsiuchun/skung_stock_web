@@ -688,7 +688,7 @@ export function SettleUpPage() {
                     value={activeEvent.name}
                     onChange={(event) => renameActiveEvent(event.target.value)}
                     placeholder="Name this split"
-                    className="mt-3 w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm font-bold text-white outline-none transition-colors placeholder:text-white/30 focus:border-emerald-200/50"
+                    className="mt-3 w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm font-bold text-white outline-hidden transition-colors placeholder:text-white/30 focus:border-emerald-200/50"
                     aria-label="Current event name"
                   />
                 </div>
@@ -707,7 +707,7 @@ export function SettleUpPage() {
                         }
                       }}
                       placeholder="Kyla's trip"
-                      className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm text-white outline-none transition-colors placeholder:text-white/30 focus:border-emerald-200/50"
+                      className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm text-white outline-hidden transition-colors placeholder:text-white/30 focus:border-emerald-200/50"
                     />
                     <button
                       onClick={addEvent}
@@ -756,7 +756,7 @@ export function SettleUpPage() {
                       }
                     }}
                     placeholder="Friend name"
-                    className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm text-white outline-none transition-colors placeholder:text-white/30 focus:border-emerald-200/50"
+                    className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm text-white outline-hidden transition-colors placeholder:text-white/30 focus:border-emerald-200/50"
                   />
                   <button
                     onClick={addParticipant}
@@ -782,7 +782,7 @@ export function SettleUpPage() {
                           autoComplete="off"
                           value={participant.name}
                           onChange={(event) => renameParticipant(participant.id, event.target.value)}
-                          className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-sm font-bold text-white/75 outline-none transition-colors focus:border-emerald-200/40 focus:bg-black/25"
+                          className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1.5 text-sm font-bold text-white/75 outline-hidden transition-colors focus:border-emerald-200/40 focus:bg-black/25"
                           aria-label={`Rename ${participant.name || "Unnamed"}`}
                         />
                         <button
@@ -857,7 +857,7 @@ export function SettleUpPage() {
               ) : (
                 <ol className="flex flex-col gap-3">
                   {settlement.map((transfer, index) => (
-                    <li key={`${transfer.fromId}-${transfer.toId}-${index}`} className="rounded-xl border border-white/10 bg-white/[0.045] p-4">
+                    <li key={`${transfer.fromId}-${transfer.toId}-${index}`} className="rounded-xl border border-white/10 bg-white/4.5 p-4">
                       <div className="flex items-center justify-between gap-4">
                         <p className="min-w-0 text-sm leading-6 text-white/70">
                           <span className="font-bold text-white">{getParticipantName(activeEvent.participants, transfer.fromId)}</span>
@@ -900,10 +900,10 @@ export function SettleUpPage() {
       </div>
       <dialog ref={dialogRef} aria-labelledby="settle-confirm-title" aria-describedby="settle-confirm-message"
         onCancel={(event) => { event.preventDefault(); setConfirmation(null); }}
-        className="m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto overscroll-contain rounded-2xl border border-white/20 bg-[#101214] p-6 text-white shadow-2xl backdrop:bg-black/80">
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto overscroll-contain rounded-2xl border border-white/20 bg-[#101214] p-6 text-white shadow-2xl backdrop:bg-black/80">
         {confirmation && <>
-          <h2 id="settle-confirm-title" className="break-words text-xl font-bold">{confirmation.title}</h2>
-          <p id="settle-confirm-message" className="mt-4 break-words text-sm leading-6 text-white/75">{confirmation.message}</p>
+          <h2 id="settle-confirm-title" className="wrap-break-word text-xl font-bold">{confirmation.title}</h2>
+          <p id="settle-confirm-message" className="mt-4 wrap-break-word text-sm leading-6 text-white/75">{confirmation.message}</p>
           <div className="mt-6 flex flex-wrap justify-end gap-3">
             <button ref={cancelRef} type="button" onClick={() => setConfirmation(null)} className="rounded-lg border border-white/30 px-4 py-2">{confirmation.confirm ? "Cancel" : "Close"}</button>
             {confirmation.confirm && <button type="button" data-confirm onClick={() => {
@@ -957,7 +957,7 @@ const ExpenseEditor = ({ expense, maxAmountCents, participants, onChange, onTogg
           autoComplete="off"
           value={expense.description}
           onChange={(event) => onChange(expense.id, { description: event.target.value })}
-          className="min-w-0 rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm font-semibold text-white outline-none transition-colors placeholder:text-white/30 focus:border-emerald-200/50"
+          className="min-w-0 rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm font-semibold text-white outline-hidden transition-colors placeholder:text-white/30 focus:border-emerald-200/50"
         />
         <input
           name={`amount-${expense.id}`}
@@ -971,14 +971,14 @@ const ExpenseEditor = ({ expense, maxAmountCents, participants, onChange, onTogg
           value={amountStr}
           onChange={handleAmountChange}
           onBlur={handleAmountBlur}
-          className="rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm font-bold text-white outline-none transition-colors focus:border-emerald-200/50"
+          className="rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm font-bold text-white outline-hidden transition-colors focus:border-emerald-200/50"
           aria-label={`${expense.description} amount`}
         />
         <select
           name={`payer-${expense.id}`}
           value={expense.payerId}
           onChange={(event) => onChange(expense.id, { payerId: event.target.value })}
-          className="rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm font-bold text-white outline-none transition-colors focus:border-emerald-200/50"
+          className="rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm font-bold text-white outline-hidden transition-colors focus:border-emerald-200/50"
           aria-label={`${expense.description} payer`}
         >
           {participants.map((participant) => (

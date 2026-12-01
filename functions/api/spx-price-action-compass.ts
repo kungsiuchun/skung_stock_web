@@ -90,9 +90,10 @@ async function onRequestUncached(context: Context) {
   if ((isPriceOverlay || requestedDate !== null) && !isStrictIsoDate(requestedDate)) return invalidRequestedDateResponse();
   const timeframe = isPriceOverlay ? "1m" : normalizeSpxPriceActionTimeframe(url.searchParams.get("timeframe"));
   const config = getSpxPriceActionFetchConfig(timeframe);
-  const nowMs = typeof context.env.SPX_PRICE_ACTION_TEST_NOW_MS === "number"
+  const currentTime = () => typeof context.env.SPX_PRICE_ACTION_TEST_NOW_MS === "number"
     ? context.env.SPX_PRICE_ACTION_TEST_NOW_MS
     : Date.now();
+  const nowMs = currentTime();
   const fetchedAt = new Date(nowMs).toISOString();
   const currentEtDate = etTradingDate(new Date(nowMs));
   const selectedDate = requestedDate || currentEtDate;
@@ -139,7 +140,7 @@ async function onRequestUncached(context: Context) {
           waitUntil: context.waitUntil,
           load: async () => {
             const sessions = await fetchZeroDteSpxCurrentSession(zeroDteToken);
-            const session = resolveZeroDteSpxSession(sessions, selectedDate, nowMs);
+            const session = resolveZeroDteSpxSession(sessions, selectedDate, currentTime());
             if (!session) throw new ZeroDteSpxError("ZERO_DTE_SPX_RESPONSE_INVALID");
             // Preserve provider-authoritative session state for an error response
             // even when the history request that follows fails.
@@ -155,7 +156,7 @@ async function onRequestUncached(context: Context) {
               session,
               value: session.state === "UPCOMING"
                 ? null
-                : await fetchZeroDteSpxIntradayCandles(selectedDate, zeroDteToken, fetch, nowMs, session),
+                : await fetchZeroDteSpxIntradayCandles(selectedDate, zeroDteToken, fetch, currentTime, session),
             };
           },
           reserveRefresh: context.env.MARKET_CACHE_DB
@@ -164,7 +165,7 @@ async function onRequestUncached(context: Context) {
                 context.env.MARKET_CACHE_DB!,
                 {
                   operation: "spx_0dtespx_intraday",
-                  // Lease + snapshot, or lease + failure record + lease release.
+                  // Lease + snapshot/failure record + lease release.
                   cacheEntryWrites: 3,
                 },
                 new Date(nowMs),
@@ -185,14 +186,16 @@ async function onRequestUncached(context: Context) {
         let retainedStaleContext = false;
         let intraday;
         try {
-          intraday = refreshZeroDteSpxIntradayFreshness(shared.value, nowMs, routeSession);
+          // A shared-cache miss may wait on D1 and two provider requests. Validate
+          // against receipt time so network latency is not mistaken for clock skew.
+          intraday = refreshZeroDteSpxIntradayFreshness(shared.value, currentTime(), routeSession);
         } catch (error) {
           const canRetainSharedContext = isPriceOverlay
             && error instanceof ZeroDteSpxError
             && error.code === "ZERO_DTE_SPX_STALE"
             && (shared.cache.status === "HIT" || shared.cache.status === "STALE");
           if (!canRetainSharedContext) throw error;
-          intraday = retainZeroDteSpxIntradayContext(shared.value, nowMs, routeSession);
+          intraday = retainZeroDteSpxIntradayContext(shared.value, currentTime(), routeSession);
           retainedStaleContext = true;
           routingReason = `${routingReason}_RETAINED_STALE_SHARED_CACHE`;
         }

@@ -52,6 +52,20 @@ export const shouldRefreshSpxCurrentSession = (input: {
   && input.minuteEt >= 9 * 60 + 30
   && input.minuteEt < (getEarlyCloseMarketHolidayKeys(Number(input.tradingDate.slice(0, 4))).has(input.tradingDate) ? 13 : 16) * 60;
 
+/** Independent closing reads: regular polling ends at the close, before SWR may finish. */
+export const getSpxSessionFinalizationDelay = (input: {
+  selectedDate: string | null;
+  tradingDate: string;
+  minuteEt: number;
+  attempts: number;
+}) => {
+  const close = getNyseSessionCloseMinuteEt(input.tradingDate);
+  if (close === null || input.selectedDate !== input.tradingDate || input.minuteEt >= close + 15
+    || input.attempts >= SPX_PRICE_ACTION_REFRESH_RECOVERY_DELAYS_MS.length) return null;
+  if (input.minuteEt < close) return (close - input.minuteEt) * 60_000;
+  return SPX_PRICE_ACTION_REFRESH_RECOVERY_DELAYS_MS[input.attempts] ?? null;
+};
+
 export const isFreshSpx0DteSample = (sampleAt: string | number | null | undefined, nowMs = Date.now()) => {
   const sampleMs = typeof sampleAt === "number"
     ? sampleAt

@@ -17,7 +17,31 @@ import {
 
 const workerSource = readFileSync(new URL("../scripts/worker-spx-bot.ts", import.meta.url), "utf8");
 
+test("a completed degraded tick advances the alarm once and retains its failure evidence", async (t) => {
+  const at = Date.parse("2026-11-23T18:00:00.000Z");
+  t.mock.timers.enable({ apis: ["Date"], now: at });
+  let saved: any = { nextAlarmAt: at };
+  let alarm = 0;
+  let executions = 0;
+  const scheduler = new SpxMarketScheduler({ storage: {
+    async get() { return saved; }, async put(_key: string, value: unknown) { saved = value; },
+    async setAlarm(value: number) { alarm = value; },
+  } } as any, {} as any, async () => {
+    executions++;
+    return { status: "DEGRADED", failureCode: "YAHOO_HTTP_401" };
+  });
+  const request = () => new Request(`https://scheduler/wake?scheduledAt=${at}`);
+  const response = await scheduler.fetch(request());
+  assert.equal((await response.json() as any).status, "DEGRADED");
+  assert.equal(alarm, at + 900_000);
+  assert.equal(saved.lastFailureCode, "YAHOO_HTTP_401");
+  assert.equal((await (await scheduler.fetch(request())).json() as any).status, "DUPLICATE");
+  assert.equal(executions, 1, "must not replay a decision that completed with retained GEX");
+});
+
 test("opening retries cover sparse data and source failures, but never D1 or contract failures", () => {
+  for (const code of ["CBOE_HTTP_403", "YAHOO_HTTP_429", "YAHOO_SESSION_INVALID"]) assert.equal(isRetryableSpxGexOpeningFailure(code), true, code);
+  for (const code of ["UPSTREAM_BODY_TOO_LARGE", "WORKER_SUBREQUEST_LIMIT"]) assert.equal(isRetryableSpxGexOpeningFailure(code), false, code);
   for (const code of ["INSUFFICIENT_OPENING_COVERAGE", "NO_AUDITED_BLENDED_IV_CELLS", "GEX_COLLECTION_FAILED", "UPSTREAM_TIMEOUT", "CANONICAL_GEX_UNAVAILABLE"]) assert.equal(isRetryableSpxGexOpeningFailure(code), true, code);
   for (const code of ["D1_OPERATION_FAILED", "SESSION_CONTRACT_INCOMPLETE", "SNAPSHOT_JSON_MALFORMED", "D1_SAFETY_CUTOFF"]) assert.equal(isRetryableSpxGexOpeningFailure(code), false, code);
 });
@@ -87,7 +111,8 @@ test("worker uses the DO alarm as the market clock and preserves fail-closed mis
   assert.match(workerSource, /cron_invocation_missed/);
   assert.match(workerSource, /completeDegradedDecisionRun\(env, decisionStore, run, 'cron_invocation_missed', 'PREVIEW'\)/);
   assert.match(workerSource, /openingRetryAttempt/);
-  assert.match(workerSource, /createCboeOnlySpxGexDataClient/);
+  assert.doesNotMatch(workerSource, /createCboeOnlySpxGexDataClient/);
+  assert.match(workerSource, /createSpxGexIntradayDataClient/);
   assert.match(workerSource, /cachePolicy: 'force_refresh'/);
   assert.match(workerSource, /allowStaleCache: false/);
   const retryMethod = workerSource.match(/private async executeOpeningRetry[\s\S]*?\n {2}private async execute\(/)?.[0] || "";

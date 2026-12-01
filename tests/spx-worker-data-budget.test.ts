@@ -70,7 +70,7 @@ test("Telegram GEX section is wired from the canonical Board summary", () => {
 test("scheduled market work is supervised by one tick with stale-run recovery", () => {
   assert.match(workerSource, /runSupervisedSpxMarketTick/);
   assert.match(workerSource, /recoverStaleTradingRuns/);
-  assert.match(workerSource, /runSpxGexHeatmapGeneration\(env, now\)[\s\S]*?runLiveSpxDecisionRun\(env, now\)/);
+  // Collection-before-decision ordering is exercised by spx-operational-health.test.ts.
   assert.equal(workerSource.includes("const TRADING_CRON"), false);
 });
 

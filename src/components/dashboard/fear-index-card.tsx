@@ -49,7 +49,7 @@ const toneStyles = {
 export function FearIndexCard({ data }: FearIndexProps) {
   if (!data || data.value === 0) {
     return (
-      <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm flex items-center justify-center">
+      <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-xs flex items-center justify-center">
         <p className="text-xs text-gray-400 font-bold uppercase">恐慌指數取得中...</p>
       </div>
     );
@@ -66,7 +66,7 @@ export function FearIndexCard({ data }: FearIndexProps) {
   const positiveChange = data.change_pct > 0;
 
   return (
-    <div className="bg-white border border-gray-200 shadow-sm rounded-3xl p-5">
+    <div className="bg-white border border-gray-200 shadow-xs rounded-3xl p-5">
       <div className="flex items-start justify-between gap-4 mb-4">
         <div>
           <h3 className="text-sm font-black text-gray-950">恐慌指數</h3>

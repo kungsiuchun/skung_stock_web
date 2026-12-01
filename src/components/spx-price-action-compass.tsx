@@ -34,6 +34,7 @@ import { SafeJsonResponseError } from "@/lib/safe-json-response";
 import { isSpxRequestAbort, runSpxRequest } from "@/lib/spx-request-lane";
 import { projectSpxDisplaySource } from "@/lib/spx-display-freshness";
 import { useSpxDisplayClock } from "@/hooks/use-spx-display-clock";
+import { useSpxSessionFinalization } from "@/hooks/use-spx-session-finalization";
 type SignalDirectionFilter = "all" | SpxPriceActionPattern["direction"];
 
 interface SignalFilterState {
@@ -151,6 +152,7 @@ export function SpxPriceActionCompass({
   const displayNowMs = useSpxDisplayClock(loadedData.source);
   const data = useMemo(() => ({ ...loadedData, source: projectSpxDisplaySource(loadedData.source, displayNowMs) }), [loadedData, displayNowMs]);
   const [loading, setLoading] = useState(true);
+  const finalizationKey = useSpxSessionFinalization(enabled ? selectedDate : null, loadedData.source, loading);
   const [error, setError] = useState<string | null>(null);
   const [failureDetails, setFailureDetails] = useState<SpxFailureDetails | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
@@ -227,7 +229,7 @@ export function SpxPriceActionCompass({
     };
     void loadCompass();
     return () => controller.abort();
-  }, [enabled, refreshKey, retryKey, selectedDate, timeframe]);
+  }, [enabled, finalizationKey, refreshKey, retryKey, selectedDate, timeframe]);
 
   const availablePatternTypes = useMemo(() => {
     return Array.from(new Set(data.patterns.map((pattern) => pattern.type))).sort();
@@ -356,7 +358,7 @@ export function SpxPriceActionCompass({
           <div className="flex flex-wrap items-center gap-2">
             <details className="relative text-xs text-zinc-300"><summary className="min-h-9 cursor-pointer py-2">Learn & practice</summary><SegmentedMode value={mode} onChange={setMode} /></details>
             {mode === "review" && <SignalDensityControl value={signalDensity} onChange={setSignalDensity} />}
-            <div className="inline-flex h-9 items-center border border-cyan-300/20 bg-cyan-300/10 p-0.5">
+            <div className="ww-segment inline-flex max-w-full flex-wrap" role="group" aria-label="Price timeframe">
               {data.availableTimeframes.map((item) => (
                 <button
                   key={item}
@@ -470,13 +472,13 @@ export function SpxPriceActionCompass({
                     onClick={() => {
                       setSelectedPattern(pattern);
                     }}
-                    className={`border px-3 py-2 text-left transition-colors hover:border-white/40 ${selectedPattern?.id === pattern.id ? toneClasses(pattern) : "border-white/10 bg-white/[0.03] text-zinc-300"}`}
+                    className={`border px-3 py-2 text-left transition-colors hover:border-white/40 ${selectedPattern?.id === pattern.id ? toneClasses(pattern) : "border-white/10 bg-white/3 text-zinc-300"}`}
                     data-pa-side-pattern="true"
                     data-pa-pattern-end-index={pattern.toIndex}
                     data-pa-side-pattern-active={selectedPattern?.id === pattern.id ? "true" : undefined}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="break-words text-xs font-black text-white">{pattern.label}</span>
+                      <span className="wrap-break-word text-xs font-black text-white">{pattern.label}</span>
                       <span className="shrink-0 whitespace-nowrap font-mono text-[10px]" title="Pattern match score, not a probability of profit">Match {Math.round(pattern.confidence * 100)}/100</span>
                     </div>
                     {signalDensity === "actionable" && <ActionableMeta candidate={actionableById.get(pattern.id)} rank={topPatterns.findIndex((item) => item.id === pattern.id) + 1} />}
@@ -534,10 +536,11 @@ export function SpxPriceActionCompass({
 }
 
 const SegmentedMode = ({ value, onChange }: { value: "review" | "practice"; onChange: (value: "review" | "practice") => void }) => (
-  <div className="inline-flex h-9 items-center border border-white/10 bg-white/[0.04] p-0.5">
+  <div className="ww-segment inline-flex max-w-full flex-wrap" role="group" aria-label="Learning mode">
     <button
       type="button"
       onClick={() => onChange("review")}
+      aria-pressed={value === "review"}
       className={`inline-flex h-7 items-center gap-1.5 px-2.5 text-[11px] font-black ${value === "review" ? "bg-white text-[#03111a]" : "text-zinc-300 hover:bg-white/10"}`}
     >
       <BookOpen className="h-3.5 w-3.5" />
@@ -546,6 +549,7 @@ const SegmentedMode = ({ value, onChange }: { value: "review" | "practice"; onCh
     <button
       type="button"
       onClick={() => onChange("practice")}
+      aria-pressed={value === "practice"}
       className={`inline-flex h-7 items-center gap-1.5 px-2.5 text-[11px] font-black ${value === "practice" ? "bg-white text-[#03111a]" : "text-zinc-300 hover:bg-white/10"}`}
     >
       <GraduationCap className="h-3.5 w-3.5" />
@@ -555,11 +559,11 @@ const SegmentedMode = ({ value, onChange }: { value: "review" | "practice"; onCh
 );
 
 const SignalDensityControl = ({ value, onChange }: { value: SignalDensity; onChange: (value: SignalDensity) => void }) => (
-  <div className="inline-flex h-9 items-center border border-emerald-300/25 bg-emerald-300/10 p-0.5" aria-label="Signal density">
+  <div className="ww-segment inline-flex max-w-full flex-wrap" role="group" aria-label="Signal density">
     <button
       type="button"
       onClick={() => onChange("actionable")}
-      className={`h-7 px-2.5 font-mono text-[10px] font-black uppercase tracking-[0.1em] ${value === "actionable" ? "bg-emerald-200 text-[#03111a]" : "text-emerald-100 hover:bg-emerald-300/15"}`}
+      className={`h-7 px-2.5 font-mono text-[10px] font-black uppercase tracking-widest ${value === "actionable" ? "bg-emerald-200 text-[#03111a]" : "text-emerald-100 hover:bg-emerald-300/15"}`}
       aria-pressed={value === "actionable"}
       data-pa-signal-density="actionable"
     >
@@ -568,7 +572,7 @@ const SignalDensityControl = ({ value, onChange }: { value: SignalDensity; onCha
     <button
       type="button"
       onClick={() => onChange("all")}
-      className={`h-7 px-2.5 font-mono text-[10px] font-black uppercase tracking-[0.1em] ${value === "all" ? "bg-emerald-200 text-[#03111a]" : "text-emerald-100 hover:bg-emerald-300/15"}`}
+      className={`h-7 px-2.5 font-mono text-[10px] font-black uppercase tracking-widest ${value === "all" ? "bg-emerald-200 text-[#03111a]" : "text-emerald-100 hover:bg-emerald-300/15"}`}
       aria-pressed={value === "all"}
       data-pa-signal-density="all"
     >
@@ -581,7 +585,7 @@ const ToolbarToggle = ({ active, onClick, title, children }: { active: boolean; 
   <button
     type="button"
     onClick={onClick}
-    className={`inline-flex h-9 w-9 items-center justify-center border transition-colors ${active ? "border-white/60 bg-white text-[#03111a]" : "border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10"}`}
+    className={`inline-flex h-9 w-9 items-center justify-center border transition-colors ${active ? "border-white/60 bg-white text-[#03111a]" : "border-white/10 bg-white/4 text-zinc-300 hover:bg-white/10"}`}
     title={title}
     aria-label={title}
     aria-pressed={active}
@@ -877,7 +881,7 @@ function PriceActionChartCanvas({
   return (
     <div
       className={`overflow-hidden border border-[#123142] bg-[#02070d] ${
-        expanded ? "fixed inset-3 z-[1100] shadow-2xl shadow-black/80 md:inset-6" : ""
+        expanded ? "fixed inset-3 z-1100 shadow-2xl shadow-black/80 md:inset-6" : ""
       }`}
       ref={containerRef}
       data-pa-chart-expanded={expanded ? "true" : "false"}
@@ -931,7 +935,7 @@ function PriceActionChartCanvas({
                     key={option.value}
                     type="button"
                     onClick={() => onSignalFilterChange({ ...signalFilter, direction: option.value })}
-                    className={`h-7 border px-1 font-mono text-[10px] font-black ${signalFilter.direction === option.value ? "border-white bg-white text-[#03111a]" : "border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10"}`}
+                    className={`h-7 border px-1 font-mono text-[10px] font-black ${signalFilter.direction === option.value ? "border-white bg-white text-[#03111a]" : "border-white/10 bg-white/4 text-zinc-300 hover:bg-white/10"}`}
                     aria-pressed={signalFilter.direction === option.value}
                     data-pa-filter-direction={option.value}
                   >
@@ -944,7 +948,7 @@ function PriceActionChartCanvas({
                 <select
                   value={signalFilter.type}
                   onChange={(event) => onSignalFilterChange({ ...signalFilter, type: event.target.value as SignalFilterState["type"] })}
-                  className="h-9 w-full border border-white/10 bg-[#06111a] px-2 font-mono text-[11px] font-black text-white outline-none"
+                  className="h-9 w-full border border-white/10 bg-[#06111a] px-2 font-mono text-[11px] font-black text-white outline-hidden"
                   data-pa-filter-type="true"
                 >
                   <option value="all">All types</option>
@@ -1079,7 +1083,7 @@ function PriceActionChartCanvas({
               event.stopPropagation();
               onSelectPattern(pattern);
             }}
-            className="cursor-pointer outline-none focus-visible:[&>rect]:stroke-white focus-visible:[&>rect]:stroke-2"
+            className="cursor-pointer outline-hidden [&>rect]:focus-visible:stroke-white [&>rect]:focus-visible:stroke-2"
             data-pa-pattern-badge="true"
             data-pa-pattern-id={pattern.id}
             data-pa-selected-pattern={selected ? "true" : undefined}
@@ -1140,7 +1144,7 @@ const ActionableMeta = ({ candidate, rank }: { candidate: SpxActionablePattern |
 };
 
 const zoneClass = (zone: SpxPriceActionZone | null | undefined) => {
-  if (!zone) return "border-white/10 bg-white/[0.03] text-zinc-500";
+  if (!zone) return "border-white/10 bg-white/3 text-zinc-500";
   if (zone.type === "support") return "border-emerald-300/30 bg-emerald-300/10 text-emerald-100";
   if (zone.type === "resistance") return "border-red-300/30 bg-red-300/10 text-red-100";
   return "border-amber-300/30 bg-amber-300/10 text-amber-100";
@@ -1214,6 +1218,10 @@ const SourcePanel = ({ data }: { data: SpxPriceActionCompassResponse }) => (
     {data.source.latestSampleAt && <div className="font-mono text-[10px] text-zinc-600">
       Latest sample {formatEtTime(data.source.latestSampleAt, true)} / {formatUtcTime(data.source.latestSampleAt, true)}
     </div>}
+    {data.source.sharedCache && <div className="font-mono text-[10px]">
+      Shared cache {data.source.sharedCache.status} · stored {formatEtTime(data.source.sharedCache.cachedAt, true)}
+      {data.source.sharedCache.refreshError && ` · last refresh error ${data.source.sharedCache.refreshError}`}
+    </div>}
     {data.source.expectedMove?.errorCode && <div className="font-mono text-[10px] text-zinc-600">
       Expected Move diagnostic code {data.source.expectedMove.errorCode}
     </div>}
@@ -1262,7 +1270,7 @@ const PracticePanel = ({
       <div className="py-6 text-center text-xs text-zinc-500">No usable challenge window.</div>
     ) : (
       <div className="flex flex-col gap-2">
-        <div className="border border-white/10 bg-white/[0.03] p-3 text-xs leading-5 text-zinc-300">
+        <div className="border border-white/10 bg-white/3 p-3 text-xs leading-5 text-zinc-300">
           <div className="font-mono text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500">Hidden setup</div>
           <div className="mt-1">Signal candle index {pattern.toIndex}. Outcome is hidden until a decision is made.</div>
         </div>
@@ -1276,7 +1284,7 @@ const PracticePanel = ({
               className={`h-10 border text-xs font-black transition-colors disabled:opacity-80 ${
                 choice === item
                   ? "border-white bg-white text-[#03111a]"
-                  : "border-white/10 bg-white/[0.04] text-zinc-200 hover:bg-white/10"
+                  : "border-white/10 bg-white/4 text-zinc-200 hover:bg-white/10"
               }`}
             >
               {item}
@@ -1284,7 +1292,7 @@ const PracticePanel = ({
           ))}
         </div>
         {revealed && (
-          <div className={`border p-3 text-xs leading-5 ${choice === "SKIP" ? "border-white/10 bg-white/[0.03] text-zinc-300" : choice === outcome ? "border-emerald-300/30 bg-emerald-300/10 text-emerald-100" : "border-red-300/30 bg-red-300/10 text-red-100"}`}>
+          <div className={`border p-3 text-xs leading-5 ${choice === "SKIP" ? "border-white/10 bg-white/3 text-zinc-300" : choice === outcome ? "border-emerald-300/30 bg-emerald-300/10 text-emerald-100" : "border-red-300/30 bg-red-300/10 text-red-100"}`}>
             <div className="flex items-center gap-2 font-black">
               {choice === outcome ? <Check className="h-4 w-4" /> : choice === "SKIP" ? <Target className="h-4 w-4" /> : <X className="h-4 w-4" />}
               Outcome: {outcome || "n/a"}
@@ -1302,7 +1310,7 @@ const PracticePanel = ({
 const PatternModal = ({ pattern, candles, onClose }: { pattern: SpxPriceActionPattern; candles: SpxPriceActionCandle[]; onClose: () => void }) => {
   const patternCandles = pattern.candleIndices.map((index) => candles[index]).filter(Boolean);
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" data-pa-pattern-modal="true">
+    <div className="fixed inset-0 z-1000 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs" data-pa-pattern-modal="true">
       <button type="button" aria-label="Close pattern modal backdrop" className="absolute inset-0" onClick={onClose} />
       <div className="relative z-10 w-full max-w-xl border border-[#123142] bg-[#02070d] shadow-2xl">
         <div className={`h-1 ${isBullishPattern(pattern) ? "bg-emerald-400" : isBearishPattern(pattern) ? "bg-red-400" : "bg-amber-300"}`} />
@@ -1322,7 +1330,7 @@ const PatternModal = ({ pattern, candles, onClose }: { pattern: SpxPriceActionPa
             <MetricChip label="Window" value={`${pattern.fromIndex}-${pattern.toIndex}`} />
           </div>
           <PatternDiagram pattern={pattern} candles={patternCandles} />
-          <div className="border border-white/10 bg-white/[0.03] p-3 text-sm leading-6 text-zinc-300">
+          <div className="border border-white/10 bg-white/3 p-3 text-sm leading-6 text-zinc-300">
             {pattern.description}
           </div>
         </div>
@@ -1332,7 +1340,7 @@ const PatternModal = ({ pattern, candles, onClose }: { pattern: SpxPriceActionPa
 };
 
 const MetricChip = ({ label, value }: { label: string; value: string }) => (
-  <div className="border border-white/10 bg-white/[0.03] p-2">
+  <div className="border border-white/10 bg-white/3 p-2">
     <div className="font-mono text-[9px] font-black uppercase tracking-[0.14em] text-zinc-500">{label}</div>
     <div className="mt-1 truncate font-mono text-sm font-black text-white">{value}</div>
   </div>
@@ -1350,7 +1358,7 @@ const PatternDiagram = ({ pattern, candles }: { pattern: SpxPriceActionPattern; 
   const groupWidth = values.length > 1 ? (values.length - 1) * candleSlot + candleBodyWidth : candleBodyWidth;
   const startX = 260 - groupWidth / 2 + candleBodyWidth / 2;
   return (
-    <div className="border border-white/10 bg-white/[0.03] p-3">
+    <div className="border border-white/10 bg-white/3 p-3">
       <svg viewBox="0 0 520 150" width="100%" height="150" data-pa-pattern-diagram="true">
         <rect x={0} y={0} width={520} height={150} fill="var(--ww-surface, #06111a)" />
         <line x1={20} y1={getY(pattern.price)} x2={500} y2={getY(pattern.price)} stroke="#818cf8" strokeDasharray="4 3" />

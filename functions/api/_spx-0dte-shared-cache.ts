@@ -32,6 +32,8 @@ interface StoredSnapshot {
   cachedAt: string;
   session: ResolvedZeroDteSpxSession;
   value: ZeroDteSpxIntradayResult | null;
+  /** Read-only diagnostic from the D1 row, never part of the stored payload. */
+  refreshError?: string;
 }
 
 export interface SpxZeroDteSharedLoadResult {
@@ -106,7 +108,14 @@ const readStored = async (db: D1DatabaseLike, tradingDate: string) => {
       WHERE cache_key = ? AND scope = ? AND symbol = ?
       LIMIT 1
     `).bind(cacheKey(tradingDate), CACHE_SCOPE, CACHE_SYMBOL).first<CacheRow>();
-    return row ? parseStored(row, tradingDate) : null;
+    if (!row) return null;
+    const snapshot = parseStored(row, tradingDate);
+    if (row.last_refresh_error) {
+      snapshot.refreshError = /^(ZERO_DTE_SPX_|SPX_0DTE_SHARED_CACHE_)[A-Z_]+$/.test(row.last_refresh_error)
+        ? row.last_refresh_error
+        : "SPX_0DTE_SHARED_CACHE_REFRESH_FAILED";
+    }
+    return snapshot;
   } catch (error) {
     if (error instanceof SpxZeroDteSharedCacheError) throw error;
     throw new SpxZeroDteSharedCacheError("SPX_0DTE_SHARED_CACHE_UNAVAILABLE");
@@ -266,7 +275,11 @@ const refresh = async (
   const merged = incoming.value
     ? mergeIntraday(previous?.value || null, incoming.value)
     : null;
-  return writeStored(options.db!, options.tradingDate, { session: incoming.session, value: merged }, nowMs);
+  const stored = await writeStored(options.db!, options.tradingDate, { session: incoming.session, value: merged }, nowMs);
+  // The snapshot TTL controls cadence. A completed producer must not keep its
+  // lease across the open/close and prevent the required session transition.
+  await releaseRefreshLease(options.db!, options.tradingDate, nowMs);
+  return stored;
 };
 
 const wait = (durationMs: number) => new Promise<void>((resolve) => setTimeout(resolve, durationMs));
@@ -280,13 +293,21 @@ export const resolveSpxZeroDteSharedCache = async (options: ResolveOptions): Pro
   }
 
   const existing = await readStored(options.db, options.tradingDate);
-  if (existing && nowMs - Date.parse(existing.cachedAt) < SPX_0DTE_SHARED_REFRESH_MS) {
+  // A TTL hit must not carry UPCOMING across the open or LIVE across the close.
+  // At these boundaries the caller needs the new session, not a background update
+  // it may never read after its regular polling window stops.
+  const sessionTransition = existing && (
+    existing.session.state === "UPCOMING" && nowMs >= Date.parse(existing.session.startAt)
+    || existing.session.state === "LIVE" && nowMs >= Date.parse(existing.session.endAt)
+    || existing.session.state === "FINALIZING"
+  );
+  if (existing && !sessionTransition && nowMs - Date.parse(existing.cachedAt) < SPX_0DTE_SHARED_REFRESH_MS) {
     return { session: existing.session, value: existing.value, cache: metadata("HIT", existing.cachedAt, nowMs, false) };
   }
 
   const ownsLease = await claimRefreshLease(options.db, options.tradingDate, nowMs);
   if (!ownsLease) {
-    if (existing) return { session: existing.session, value: existing.value, cache: metadata("STALE", existing.cachedAt, nowMs, true) };
+    if (existing) return { session: existing.session, value: existing.value, cache: metadata("STALE", existing.cachedAt, nowMs, true, existing.refreshError) };
     const deadline = Date.now() + SPX_0DTE_COLD_WAIT_MS;
     while (Date.now() < deadline) {
       await wait(SPX_0DTE_COLD_POLL_MS);
@@ -297,12 +318,12 @@ export const resolveSpxZeroDteSharedCache = async (options: ResolveOptions): Pro
   }
 
   const refreshWork = refresh(options, existing, nowMs);
-  if (existing && options.waitUntil) {
+  if (existing && options.waitUntil && !sessionTransition) {
     options.waitUntil(refreshWork.catch(async (error) => {
       await recordRefreshError(options.db!, options.tradingDate, nowMs, error);
       await releaseRefreshLease(options.db!, options.tradingDate, nowMs);
     }));
-    return { session: existing.session, value: existing.value, cache: metadata("STALE", existing.cachedAt, nowMs, true) };
+    return { session: existing.session, value: existing.value, cache: metadata("STALE", existing.cachedAt, nowMs, true, existing.refreshError) };
   }
 
   try {

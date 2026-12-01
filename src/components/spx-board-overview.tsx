@@ -44,7 +44,7 @@ export function SpxBoardOverview({ heatmap, pressure, stale, onEvidence }: {
           <div className="text-xs text-slate-400">Snapshot quality</div>
           <div className="mt-1 font-mono text-lg font-semibold text-white">{q ? `${q.priced}/${q.total} priced` : "Unavailable"}</div>
           <div className="mt-1 text-xs text-amber-200">{q ? `${q.repaired} repaired · ${q.partial} partial · ${q.unpriced} unpriced · ${q.excluded} excluded` : "Quality not recorded"}</div>
-          <button className="mt-1 min-h-8 text-xs text-cyan-200 underline underline-offset-4 focus-visible:outline focus-visible:outline-2" onClick={onEvidence}>Inspect evidence →</button>
+          <button className="mt-1 min-h-8 text-xs text-cyan-200 underline underline-offset-4 focus-visible:outline-solid focus-visible:outline-2" onClick={onEvidence}>Inspect evidence →</button>
         </div>
       </div>
       <div className="border-t border-slate-700/60 bg-black/15 p-3 sm:px-4" data-spx-board-pressure-summary="true" role="status">

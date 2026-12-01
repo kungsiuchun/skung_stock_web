@@ -28,7 +28,7 @@ export function OptionsFlowCard({ data, symbol }: OptionsFlowProps) {
 
   if (!data || data.error || !hasOpenInterest) {
     return (
-      <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm flex flex-col items-center justify-center text-center py-10 h-full min-h-[280px]">
+      <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-xs flex flex-col items-center justify-center text-center py-10 h-full min-h-[280px]">
          <p className="text-xs text-gray-500 uppercase tracking-widest font-bold">無期權數據</p>
          <p className="text-[10px] text-gray-400 mt-2 px-2">
            {data?.error || "服務器暫未返回該標的的期權鏈數據。"}
@@ -47,13 +47,13 @@ export function OptionsFlowCard({ data, symbol }: OptionsFlowProps) {
   const highestSingleOI = Math.max(...data.topStrikes.flatMap(s => [s.callOI, s.putOI]), 1);
 
   return (
-    <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm h-full flex flex-col justify-between">
+    <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-xs h-full flex flex-col justify-between">
       <div>
         <div className="flex justify-between items-start mb-4">
           <div>
             <h3 className="text-sm font-bold text-gray-900">期權多空比 (C/P)</h3>
             {data.expirationDate && (
-              <p className="text-[10px] text-gray-400 font-medium mt-0.5 tracking-wider border border-gray-100 bg-gray-50 px-1.5 py-0.5 rounded inline-block">EXP: {data.expirationDate}</p>
+              <p className="text-[10px] text-gray-400 font-medium mt-0.5 tracking-wider border border-gray-100 bg-gray-50 px-1.5 py-0.5 rounded-sm inline-block">EXP: {data.expirationDate}</p>
             )}
             <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mt-1">Yahoo stock options chain</p>
           </div>
@@ -102,7 +102,7 @@ export function OptionsFlowCard({ data, symbol }: OptionsFlowProps) {
           <span className="text-[9px] font-black uppercase tracking-wider text-gray-400">Stock chain layer</span>
           <a
             href={buildWatcherHref(symbol)}
-            className="inline-flex min-h-11 items-center rounded-lg px-2 text-[10px] font-black uppercase tracking-wider text-blue-600 hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+            className="inline-flex min-h-11 items-center rounded-lg px-2 text-[10px] font-black uppercase tracking-wider text-blue-600 hover:text-blue-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600"
           >
             Open in Watcher
           </a>

@@ -396,7 +396,7 @@ export function SPXGexHeatmapPage() {
               { navigationMode: nextNavigationMode },
             );
           }}
-          className="h-11 bg-[#06111a] text-sm font-bold text-white outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
+          className="h-11 bg-[#06111a] text-sm font-bold text-white outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-200"
         >
           {data.availableDates.length === 0 ? (
             <option value="">No snapshots</option>
@@ -506,7 +506,7 @@ export function SPXGexHeatmapPage() {
         </div>
 
         {loading && !heatmap ? (
-          <div className="flex h-72 items-center justify-center border border-white/10 bg-white/[0.03] text-sm uppercase tracking-[0.2em] text-zinc-500">
+          <div className="flex h-72 items-center justify-center border border-white/10 bg-white/3 text-sm uppercase tracking-[0.2em] text-zinc-500">
             Loading SPX GEX
           </div>
         ) : heatmap ? (
@@ -662,7 +662,7 @@ export function SPXGexHeatmapPage() {
                   aria-label="SPX GEX playback speed"
                   value={speedMs}
                   onChange={(event) => setSpeedMs(Number(event.target.value))}
-                  className="h-10 border border-white/10 bg-[#08131d] px-3 text-sm font-bold text-white outline-none"
+                  className="h-10 border border-white/10 bg-[#08131d] px-3 text-sm font-bold text-white outline-hidden"
                 >
                   <option value={1400}>1X</option>
                   <option value={900}>2X</option>
@@ -729,7 +729,7 @@ export function SPXGexHeatmapPage() {
                               {cell ? (
                                 <button
                                   type="button"
-                                  className="flex h-full min-h-5 w-full items-center justify-end px-1.5 py-[2px] text-right hover:brightness-125 focus-visible:relative focus-visible:z-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-100"
+                                  className="flex h-full min-h-5 w-full items-center justify-end px-1.5 py-[2px] text-right hover:brightness-125 focus-visible:relative focus-visible:z-30 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-100"
                                   onMouseEnter={(event) => {
                                     if (!auditHoverSuppressedAfterScrollRef.current) activateAuditCell(event.currentTarget, cell, false);
                                   }}
@@ -846,7 +846,7 @@ export function SPXGexHeatmapPage() {
             </section></details>
           </>
         ) : (
-          <div className="flex h-72 flex-col items-center justify-center gap-3 border border-white/10 bg-white/[0.03] text-center">
+          <div className="flex h-72 flex-col items-center justify-center gap-3 border border-white/10 bg-white/3 text-center">
             <Waves className="h-8 w-8 text-zinc-600" />
             <p className="text-sm text-zinc-500">
               {requestState.phase === "ERROR" ? "Snapshot unavailable. Retry above or open diagnostics." : "No retained canonical SPX GEX snapshots found."}
@@ -1002,7 +1002,7 @@ const SpxSnapshotGexPreview = ({ heatmap, stale }: { heatmap: SpxGexHeatmapModel
               <tr key={strike}>
                 <th scope="row" className="w-16 py-0.5 text-left font-medium">{strike.toLocaleString("en-US")}</th>
                 <td className="px-2" aria-hidden="true">
-                  <div className="relative h-2.5 rounded-sm bg-[#07111b]">
+                  <div className="relative h-2.5 rounded-xs bg-[#07111b]">
                     <div className="absolute inset-y-0 left-1/2 border-l border-slate-500" />
                     <div className={`absolute inset-y-0 ${netGex < 0 ? "right-1/2" : "left-1/2"}`} style={{ width: `${Math.abs(netGex) / max * 50}%`, backgroundColor: exposureColor(netGex) }} />
                   </div>

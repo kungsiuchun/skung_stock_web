@@ -169,7 +169,7 @@ function App() {
             </section>
           }>
             <Suspense fallback={
-              <div role="status" className="fixed bottom-[calc(1rem_+_env(safe-area-inset-bottom))] left-4 right-4 z-[110] flex flex-wrap items-center justify-between gap-4 border border-[#d5d1c7] bg-[#f4f0e8] p-4 text-[#252620] shadow-lg">
+              <div role="status" className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 right-4 z-110 flex flex-wrap items-center justify-between gap-4 border border-[#d5d1c7] bg-[#f4f0e8] p-4 text-[#252620] shadow-lg">
                 <p>Opening Image Caption…</p>
                 <button type="button" aria-label="Cancel opening Image Caption" onClick={closeCaptionTool} className="min-h-11 border border-current px-4">Cancel opening</button>
               </div>
@@ -181,7 +181,7 @@ function App() {
 
         {/* Grid Pattern Overlay */}
         {!isPortfolioView && !isFullScreenLabView && (
-          <div className="fixed inset-0 pointer-events-none opacity-[0.03] bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:40px_40px]" />
+          <div className="fixed inset-0 pointer-events-none opacity-[0.03] bg-[radial-gradient(#ffffff_1px,transparent_1px)] bg-size-[40px_40px]" />
         )}
       </main>
     </>

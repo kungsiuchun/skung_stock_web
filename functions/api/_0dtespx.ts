@@ -360,7 +360,7 @@ export const fetchZeroDteSpxIntradayCandles = async (
   date: string,
   token: string | undefined,
   fetchImpl: FetchLike = fetch,
-  now = Date.now(),
+  now: number | (() => number) = Date.now,
   session?: Pick<ResolvedZeroDteSpxSession, "state" | "dataEndAt">,
 ) => {
   if (!token) throw new ZeroDteSpxError("ZERO_DTE_SPX_TOKEN_MISSING");
@@ -368,7 +368,7 @@ export const fetchZeroDteSpxIntradayCandles = async (
   try {
     const payload = await response.json();
     if (!Array.isArray(payload)) throw new Error("invalid history");
-    return normalizeZeroDteSpxOneMinuteCandles(payload as ZeroDteSpxHistoryPoint[], now, session);
+    return normalizeZeroDteSpxOneMinuteCandles(payload as ZeroDteSpxHistoryPoint[], typeof now === "function" ? now() : now, session);
   } catch (error) {
     if (error instanceof ZeroDteSpxError) throw error;
     throw new ZeroDteSpxError("ZERO_DTE_SPX_RESPONSE_INVALID");

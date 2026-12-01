@@ -1645,7 +1645,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
         </div>
 
         {tabPanelState.loading && (
-          <div className="space-y-3"><SkeletonBlock className="h-10 w-56" /><SkeletonBlock className="h-[34rem] w-full" /></div>
+          <div className="space-y-3"><SkeletonBlock className="h-10 w-56" /><SkeletonBlock className="h-136 w-full" /></div>
         )}
         {tabPanelState.error && <ErrorBanner message={tabPanelState.error} onRetry={() => void loadTopTab("Chart", true)} />}
         {!tabPanelState.loading && !tabPanelState.error && !priceResult && (
@@ -1776,15 +1776,15 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
       </div>
 
       <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs font-black">
-        <span className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-blue-100">Exp {formatExpiryDate(currentExpiry, "compact")}</span>
-        <span className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-yellow-300">Spot {snapshot ? currency(snapshot.spot) : "--"}</span>
+        <span className="rounded-sm border border-slate-700 bg-slate-900 px-2 py-1 text-blue-100">Exp {formatExpiryDate(currentExpiry, "compact")}</span>
+        <span className="rounded-sm border border-slate-700 bg-slate-900 px-2 py-1 text-yellow-300">Spot {snapshot ? currency(snapshot.spot) : "--"}</span>
         {hasOptionsOpenInterest && (
-          <span className={`rounded border border-slate-700 bg-slate-900 px-2 py-1 ${dominantSide === "Calls" ? "text-emerald-300" : "text-red-300"}`}>
+          <span className={`rounded-sm border border-slate-700 bg-slate-900 px-2 py-1 ${dominantSide === "Calls" ? "text-emerald-300" : "text-red-300"}`}>
             Dom {dominantSide}{dominantRow ? ` @ ${dominantRow.strike}` : ""}
           </span>
         )}
         <span
-          className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-300"
+          className="rounded-sm border border-slate-700 bg-slate-900 px-2 py-1 text-slate-300"
           data-options-pc-volume
           title="Selected expiry: total put volume divided by total call volume."
         >
@@ -1792,12 +1792,12 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
         </span>
         {hasOptionsGex && (
           <>
-            <span className={`rounded border border-slate-700 bg-slate-900 px-2 py-1 ${netGex >= 0 ? "text-emerald-300" : "text-red-300"}`}>
+            <span className={`rounded-sm border border-slate-700 bg-slate-900 px-2 py-1 ${netGex >= 0 ? "text-emerald-300" : "text-red-300"}`}>
               {mode === "gex" ? "Net GEX" : "GEX regime"} {mode === "gex" ? formatNumber(netGex) : snapshot?.gexRegime || "--"}
             </span>
-            <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-cyan-300">Flip {gammaFlipLevel === null ? "--" : currency(gammaFlipLevel)}</span>
-            <span className="rounded border border-yellow-500/30 bg-yellow-500/10 px-2 py-1 text-yellow-300">C Wall {maxCallWall ? currency(maxCallWall.strike) : "--"}</span>
-            <span className="rounded border border-red-500/30 bg-red-500/10 px-2 py-1 text-red-300">P Wall {maxPutWall ? currency(maxPutWall.strike) : "--"}</span>
+            <span className="rounded-sm border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-cyan-300">Flip {gammaFlipLevel === null ? "--" : currency(gammaFlipLevel)}</span>
+            <span className="rounded-sm border border-yellow-500/30 bg-yellow-500/10 px-2 py-1 text-yellow-300">C Wall {maxCallWall ? currency(maxCallWall.strike) : "--"}</span>
+            <span className="rounded-sm border border-red-500/30 bg-red-500/10 px-2 py-1 text-red-300">P Wall {maxPutWall ? currency(maxPutWall.strike) : "--"}</span>
           </>
         )}
       </div>
@@ -1825,10 +1825,10 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
         <>
           <div data-options-chart-controls className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-950/70 px-3 py-2">
             <div className="flex flex-wrap items-center gap-2 text-xs font-black">
-              <span className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-400">
+              <span className="rounded-sm border border-slate-700 bg-slate-900 px-2 py-1 text-slate-400">
                 GEX Pinning <b className="ml-1 text-slate-100">{!hasOptionsGex ? "Unavailable" : gammaFlipLevel !== null ? currency(gammaFlipLevel) : "No flip in range"}</b>
               </span>
-              <span className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-400">
+              <span className="rounded-sm border border-slate-700 bg-slate-900 px-2 py-1 text-slate-400">
                 P/C OI <b className="ml-1 text-slate-100">{hasOptionsOpenInterest && selectedPutCallOpenInterest !== null ? selectedPutCallOpenInterest.toFixed(2) : "Unavailable"}</b>
               </span>
             </div>
@@ -1852,7 +1852,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
           <div
             ref={chartViewportRef}
             data-options-chart-viewport
-            className="relative mt-2 min-h-[22rem] flex-1 overflow-x-hidden overflow-y-hidden rounded-md border border-slate-800 bg-[#07111d] shadow-[inset_0_1px_0_rgba(148,163,184,0.08)]"
+            className="relative mt-2 min-h-88 flex-1 overflow-x-hidden overflow-y-hidden rounded-md border border-slate-800 bg-[#07111d] shadow-[inset_0_1px_0_rgba(148,163,184,0.08)]"
             onMouseLeave={() => setChartTooltip(null)}
           >
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(59,130,246,0.12),transparent_34%),linear-gradient(180deg,rgba(148,163,184,0.045)_0,rgba(148,163,184,0)_42%)]" />
@@ -1860,15 +1860,15 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
           <div className="pointer-events-none absolute bottom-12 left-0 right-0 top-10 min-w-0">
             <div className="absolute inset-x-0 top-0 h-1/2 border-b border-blue-300/25 bg-emerald-400/[0.035]" />
             <div className="absolute inset-x-0 bottom-0 h-1/2 bg-red-400/[0.035]" />
-            <span className="sticky left-4 top-14 rounded border border-emerald-400/20 bg-[#07111d]/85 px-2 py-1 text-[0.65rem] font-black uppercase tracking-[0.12em] text-emerald-200/75">
+            <span className="sticky left-4 top-14 rounded-sm border border-emerald-400/20 bg-[#07111d]/85 px-2 py-1 text-[0.65rem] font-black uppercase tracking-[0.12em] text-emerald-200/75">
               Positive gamma
             </span>
-            <span className="sticky left-4 top-[calc(50%+2.75rem)] rounded border border-red-400/20 bg-[#07111d]/85 px-2 py-1 text-[0.65rem] font-black uppercase tracking-[0.12em] text-red-200/75">
+            <span className="sticky left-4 top-[calc(50%+2.75rem)] rounded-sm border border-red-400/20 bg-[#07111d]/85 px-2 py-1 text-[0.65rem] font-black uppercase tracking-[0.12em] text-red-200/75">
               Negative gamma
             </span>
           </div>
         )}
-        <div className="sticky left-0 top-0 z-10 flex h-10 items-center justify-between border-b border-slate-800 bg-[#07111d]/95 px-4 text-xs font-black text-slate-300 backdrop-blur">
+        <div className="sticky left-0 top-0 z-10 flex h-10 items-center justify-between border-b border-slate-800 bg-[#07111d]/95 px-4 text-xs font-black text-slate-300 backdrop-blur-sm">
           <div className="flex items-center gap-3">
             <span>{chartMetricLabel[mode]} surface</span>
             <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.5)]" />
@@ -1885,7 +1885,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
               className={`absolute left-0 right-0 border-t ${mode === "gex" && tick.value === 0 ? "border-blue-200/45" : "border-slate-800/80"}`}
               style={{ top: `${tick.position}%` }}
             >
-              <span className={`sticky left-0 ml-3 -translate-y-1/2 rounded bg-[#07111d]/95 px-1.5 text-[0.65rem] font-bold ${mode === "gex" && tick.value === 0 ? "text-blue-200" : "text-slate-500"}`}>
+              <span className={`sticky left-0 ml-3 -translate-y-1/2 rounded-sm bg-[#07111d]/95 px-1.5 text-[0.65rem] font-bold ${mode === "gex" && tick.value === 0 ? "text-blue-200" : "text-slate-500"}`}>
                 {formatNumber(tick.value)}
               </span>
             </div>
@@ -1922,7 +1922,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
               <div
                 key={row.strike}
                 data-chart-bar
-                className="group relative flex h-full min-w-0 flex-1 cursor-pointer flex-col items-center justify-end outline-none"
+                className="group relative flex h-full min-w-0 flex-1 cursor-pointer flex-col items-center justify-end outline-hidden"
                 onClick={() => void openStrikeDrawer(row.strike, currentExpiry)}
                 onMouseEnter={(event) => showChartTooltip(row, event)}
                 onMouseMove={(event) => showChartTooltip(row, event)}
@@ -1946,14 +1946,14 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
               >
                 {isSpotStrike && (
                   <div className="absolute bottom-0 top-0 z-20 border-l border-yellow-300/80">
-                    <span className="absolute -top-6 -translate-x-1/2 whitespace-nowrap rounded border border-yellow-300/60 bg-[#0b111a] px-1.5 py-0.5 text-[0.62rem] font-black text-yellow-200 shadow-[0_0_18px_rgba(250,204,21,0.2)]">
+                    <span className="absolute -top-6 -translate-x-1/2 whitespace-nowrap rounded-sm border border-yellow-300/60 bg-[#0b111a] px-1.5 py-0.5 text-[0.62rem] font-black text-yellow-200 shadow-[0_0_18px_rgba(250,204,21,0.2)]">
                       Spot {snapshot ? currency(snapshot.spot) : "--"}
                     </span>
                   </div>
                 )}
                 {isFlipStrike && (
                   <div className="absolute bottom-0 top-8 z-10 border-l border-cyan-300/80">
-                    <span className="absolute -top-5 -translate-x-1/2 whitespace-nowrap rounded bg-cyan-400/15 px-1.5 py-0.5 text-[0.65rem] font-black text-cyan-200">
+                    <span className="absolute -top-5 -translate-x-1/2 whitespace-nowrap rounded-sm bg-cyan-400/15 px-1.5 py-0.5 text-[0.65rem] font-black text-cyan-200">
                       Flip {gammaFlipLevel === null ? "" : currency(gammaFlipLevel)}
                     </span>
                   </div>
@@ -1973,7 +1973,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
                     <div className="relative flex h-1/2 items-end justify-center border-b border-blue-300/30">
                       {netGamma >= 0 && (
                       <div
-                                className="w-3 rounded-t-[2px] bg-gradient-to-t from-emerald-600/75 to-emerald-300 shadow-[0_0_16px_rgba(16,185,129,0.2)] transition-[width,background-color] group-hover:w-4 group-hover:from-emerald-500 group-hover:to-emerald-200 sm:w-4 sm:group-hover:w-5"
+                                className="w-3 rounded-t-[2px] bg-linear-to-t from-emerald-600/75 to-emerald-300 shadow-[0_0_16px_rgba(16,185,129,0.2)] transition-[width,background-color] group-hover:w-4 group-hover:from-emerald-500 group-hover:to-emerald-200 sm:w-4 sm:group-hover:w-5"
                         style={{ height: `${netGammaHeight}%` }}
                         title={`Net GEX ${formatNumber(netGamma)}`}
                       />
@@ -1982,7 +1982,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
                     <div className="relative flex h-1/2 items-start justify-center">
                       {netGamma < 0 && (
                       <div
-                                className="w-3 rounded-b-[2px] bg-gradient-to-b from-red-400 to-red-700/75 shadow-[0_0_16px_rgba(248,113,113,0.18)] transition-[width,background-color] group-hover:w-4 group-hover:from-red-300 group-hover:to-red-500 sm:w-4 sm:group-hover:w-5"
+                                className="w-3 rounded-b-[2px] bg-linear-to-b from-red-400 to-red-700/75 shadow-[0_0_16px_rgba(248,113,113,0.18)] transition-[width,background-color] group-hover:w-4 group-hover:from-red-300 group-hover:to-red-500 sm:w-4 sm:group-hover:w-5"
                         style={{ height: `${netGammaHeight}%` }}
                         title={`Net GEX ${formatNumber(netGamma)}`}
                       />
@@ -2014,13 +2014,13 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
               <button
                 key={`axis-${row.strike}`}
                 type="button"
-                className={`min-w-0 flex-1 text-center text-[0.56rem] font-semibold leading-none outline-none transition-colors hover:text-blue-200 focus-visible:text-blue-200 sm:text-[0.62rem] ${isSpotStrike ? "text-yellow-300" : "text-slate-500"}`}
+                className={`min-w-0 flex-1 text-center text-[0.56rem] font-semibold leading-none outline-hidden transition-colors hover:text-blue-200 focus-visible:text-blue-200 sm:text-[0.62rem] ${isSpotStrike ? "text-yellow-300" : "text-slate-500"}`}
                 onClick={() => void openStrikeDrawer(row.strike, currentExpiry)}
               >
                 {isSpotStrike ? (
                   <span className="inline-flex -translate-y-1 flex-col items-center gap-1">
                     <span>{row.strike}</span>
-                    <span className="rounded bg-yellow-300 px-1.5 py-0.5 text-[0.58rem] font-black text-slate-950">Spot</span>
+                    <span className="rounded-sm bg-yellow-300 px-1.5 py-0.5 text-[0.58rem] font-black text-slate-950">Spot</span>
                   </span>
                 ) : (
                   <span className="inline-block origin-top -rotate-45 whitespace-nowrap">{row.strike}</span>
@@ -2060,7 +2060,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
         <div className={`border-b border-slate-800 px-3 py-2 text-sm font-black ${side === "C" ? "text-emerald-200" : "text-red-200"}`}>
           {side === "C" ? "Calls" : "Puts"} - {formatExpiryDate(chain.selectedExpiry, "long")}
         </div>
-        <div className="max-h-[30rem] overflow-auto">
+        <div className="max-h-120 overflow-auto">
           <table className="w-full text-left text-xs">
             <thead className="sticky top-0 bg-[#0b111a] text-blue-200">
               <tr>
@@ -2217,7 +2217,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
             {plotted.map((row) => (
               <div key={`dex-${result.tool}-${row.strike}`} className="grid grid-cols-[3.5rem_minmax(0,1fr)_5rem] items-center gap-2 text-[0.68rem]">
                 <span className="text-right font-bold text-slate-300">{row.strike}</span>
-                <span className="relative h-4 overflow-hidden rounded bg-slate-900" data-options-dex-bar title={`Strike ${row.strike}: ${formatNumber(row.value)}`}>
+                <span className="relative h-4 overflow-hidden rounded-sm bg-slate-900" data-options-dex-bar title={`Strike ${row.strike}: ${formatNumber(row.value)}`}>
                   <i className="absolute inset-y-0 left-1/2 w-px bg-slate-500" />
                   <i
                     className={`absolute inset-y-1 ${row.value >= 0 ? "left-1/2 bg-emerald-400" : "right-1/2 bg-red-400"}`}
@@ -3631,7 +3631,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
 
 
       {strikeDrawer.open && (
-        <div className="fixed inset-0 z-[200] flex justify-end bg-slate-950/60 backdrop-blur-sm">
+        <div className="fixed inset-0 z-200 flex justify-end bg-slate-950/60 backdrop-blur-xs">
           <aside className="h-full w-full max-w-xl translate-x-0 overflow-y-auto border-l border-slate-700 bg-[#080d14] p-5 shadow-2xl transition-transform">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
@@ -3685,7 +3685,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
       )}
 
       {modalState.type && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-200 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
           <div className="max-h-[86vh] w-full max-w-3xl overflow-y-auto rounded-md border border-slate-700 bg-[#080d14] p-5 shadow-2xl transition-transform">
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="text-xl font-black text-white">
@@ -3705,7 +3705,7 @@ export function StocksIntelligenceWatcherPage({ embeddedSymbol, embedded = false
                 <textarea
                   value={modalState.data.paramsText}
                   onChange={(event) => setModalState({ type: "runTool", data: { ...modalState.data, paramsText: event.target.value } })}
-                  className="h-40 w-full rounded-md border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-slate-200 outline-none focus:border-blue-400"
+                  className="h-40 w-full rounded-md border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-slate-200 outline-hidden focus:border-blue-400"
                 />
                 {modalState.data.error && <ErrorBanner message={modalState.data.error} />}
                 <button

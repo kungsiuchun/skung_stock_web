@@ -389,7 +389,7 @@ export function PriceVolumeChart({ data, symbol, rejectedBarCount = 0, lastValid
                   type="button"
                   onClick={() => setInterval(value)}
                   aria-pressed={interval === value}
-                  className={`min-h-11 rounded-lg px-3 py-1.5 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${interval === value ? "bg-white text-blue-700 shadow-sm" : "text-gray-500 hover:text-gray-900"}`}
+                  className={`min-h-11 rounded-lg px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600 ${interval === value ? "bg-white text-blue-700 shadow-xs" : "text-gray-500 hover:text-gray-900"}`}
                 >
                   {INTERVAL_LABELS[value]}
                 </button>
@@ -403,14 +403,14 @@ export function PriceVolumeChart({ data, symbol, rejectedBarCount = 0, lastValid
               setPatternsEnabled((current) => !current);
               setRequestError(null);
             }}
-            className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${patternsEnabled ? "border-blue-200 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-600 hover:border-blue-200 hover:text-blue-700"}`}
+            className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600 ${patternsEnabled ? "border-blue-200 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-600 hover:border-blue-200 hover:text-blue-700"}`}
           >
             {patternsEnabled ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             {patternsEnabled ? "隱藏型態" : "顯示型態"}
           </button>
           <div className="flex items-center gap-3 text-[10px] font-bold text-gray-400">
-            <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-sm bg-green-500" /> 上漲</span>
-            <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-sm bg-red-500" /> 下跌</span>
+            <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-xs bg-green-500" /> 上漲</span>
+            <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-xs bg-red-500" /> 下跌</span>
           </div>
         </div>
       </div>
@@ -420,7 +420,7 @@ export function PriceVolumeChart({ data, symbol, rejectedBarCount = 0, lastValid
         {validData.length === 0 && <p className="absolute inset-0 flex items-center justify-center text-sm text-slate-500">價格圖表未提供有效資料</p>}
         {loadingInterval === interval && (
           <div className="absolute inset-0 flex items-center justify-center bg-white/70 backdrop-blur-[1px]" aria-live="polite">
-            <div className="flex items-center gap-2 rounded-xl border border-blue-100 bg-white px-4 py-2 text-xs font-bold text-blue-700 shadow-sm">
+            <div className="flex items-center gap-2 rounded-xl border border-blue-100 bg-white px-4 py-2 text-xs font-bold text-blue-700 shadow-xs">
               <Loader2 className="h-4 w-4 animate-spin" />
               載入{INTERVAL_LABELS[interval]}型態
             </div>
@@ -441,7 +441,7 @@ export function PriceVolumeChart({ data, symbol, rejectedBarCount = 0, lastValid
                 setRequestError(null);
                 setRetryNonce((current) => current + 1);
               }}
-              className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 transition hover:border-red-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+              className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 transition hover:border-red-400 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600"
             >
               <RotateCw className="h-3.5 w-3.5" />
               重試{INTERVAL_LABELS[interval]}分析
@@ -476,7 +476,7 @@ export function PriceVolumeChart({ data, symbol, rejectedBarCount = 0, lastValid
           )}
 
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            <div className="rounded-xl border border-white bg-white p-4 shadow-sm">
+            <div className="rounded-xl border border-white bg-white p-4 shadow-xs">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-xs font-black text-gray-900">支撐與阻力</p>
                 <span className="shrink-0 rounded-full border border-cyan-200 bg-cyan-50 px-2 py-1 text-[9px] font-black text-cyan-800">
@@ -494,7 +494,7 @@ export function PriceVolumeChart({ data, symbol, rejectedBarCount = 0, lastValid
               </p>
             </div>
 
-            <div className="rounded-xl border border-white bg-white p-4 shadow-sm">
+            <div className="rounded-xl border border-white bg-white p-4 shadow-xs">
               <p className="text-xs font-black text-gray-900">近期命中（最多五項）</p>
               {recentMatches.length > 0 ? (
                 <div className="mt-3 space-y-2">

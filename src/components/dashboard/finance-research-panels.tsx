@@ -39,12 +39,12 @@ export function FinanceResearchPanels({ snapshot }: { snapshot: DashboardSnapsho
           const next = event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
           if (next < 0) return;
           event.preventDefault(); setTab(tabs[next].id); tabRefs.current[next]?.focus();
-        }} className={`inline-flex min-h-11 items-center gap-1.5 rounded-t-lg border-b-2 px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${tab === item.id ? "border-blue-600 bg-blue-50 text-blue-700" : "border-transparent text-slate-500 hover:bg-white hover:text-slate-900"}`}>
+        }} className={`inline-flex min-h-11 items-center gap-1.5 rounded-t-lg border-b-2 px-3 text-sm font-semibold focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600 ${tab === item.id ? "border-blue-600 bg-blue-50 text-blue-700" : "border-transparent text-slate-500 hover:bg-white hover:text-slate-900"}`}>
         {item.label}{unavailable[item.id] && <span aria-label="資料未完整提供" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}
       </button>)}
     </div>
     <p className="my-2 text-xs text-slate-500">{data.symbol} · 琥珀點表示該分類資料未完整提供</p>
-    <div role="tabpanel" id={`research-panel-${tab}`} aria-labelledby={`research-tab-${tab}`} tabIndex={0} className="rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
+    <div role="tabpanel" id={`research-panel-${tab}`} aria-labelledby={`research-tab-${tab}`} tabIndex={0} className="rounded-xl focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600">
       {tab === "technical" && <div className="grid min-w-0 gap-4 xl:grid-cols-2">
         <div className="min-w-0 space-y-4">
           {technicalData && !technicalData.error ? <TechnicalRadar data={technicalData} loading={false} /> : <MissingData text={technicalData?.error || "技術指標未提供，歷史研究請刷新資料。"} />}
@@ -63,15 +63,15 @@ export function FinanceResearchPanels({ snapshot }: { snapshot: DashboardSnapsho
       </div>}
       {tab === "news" && <div className="grid min-w-0 gap-4 xl:grid-cols-2">
         <NewsFeed news={data.news.map((item) => ({ title: item.title, source: item.publisher || item.source || "來源未提供", time: item.publish_time, link: item.link }))} />
-        <details open={marketNewsOpen} onToggle={(event) => setMarketNewsOpen(event.currentTarget.open)} className="self-start rounded-xl border border-slate-200 bg-white"><summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">市場新聞 · FinancialJuice</summary>{marketNewsOpen && <FinancialJuiceWidget />}</details>
+        <details open={marketNewsOpen} onToggle={(event) => setMarketNewsOpen(event.currentTarget.open)} className="self-start rounded-xl border border-slate-200 bg-white"><summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600">市場新聞 · FinancialJuice</summary>{marketNewsOpen && <FinancialJuiceWidget />}</details>
       </div>}
       {tab === "ai" && <div className="rounded-xl border border-slate-200 bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <h3 className="text-sm font-semibold">{data.symbol} AI 解讀</h3>
-          <a href="#/work/trading-agent-dashboard" className="inline-flex min-h-11 items-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">深度分析</a>
+          <a href="#/work/trading-agent-dashboard" className="inline-flex min-h-11 items-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-blue-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600">深度分析</a>
         </div>
         {data.decision.status === "available" ? <p className="my-3 text-sm text-slate-700">趨勢：{formatDashboardTrend(data.decision.trend)} · 行動：{formatDashboardAction(data.decision.action)}</p> : <MissingData text={`AI 判斷不可用：${data.decision.reason}`} />}
-        {!unavailable.ai ? <div className="prose prose-sm mt-4 max-w-none break-words text-slate-700"><ReactMarkdown remarkPlugins={[remarkGfm]}>{data.finalAnalysis}</ReactMarkdown></div>
+        {!unavailable.ai ? <div className="prose prose-sm mt-4 max-w-none wrap-break-word text-slate-700"><ReactMarkdown remarkPlugins={[remarkGfm]}>{data.finalAnalysis}</ReactMarkdown></div>
           : <MissingData text={`AI Key Insights 暫不可用：${data.dashboardNarrative && "reason" in data.dashboardNarrative ? data.dashboardNarrative.reason : "API 未返回完整 AI 分析。"}`} />}
       </div>}
     </div>

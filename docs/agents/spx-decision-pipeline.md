@@ -68,7 +68,33 @@ the scheduler Durable Object, D1 ledger, or Telegram delivery.
 
 ## Canonical GEX and scheduling
 
+- GEX collection fetches the selected option source and its required chains only.
+  Optional Yahoo macro, breadth, flow-universe and event-brief enrichment stays
+  outside this invocation, including on CBOE failure; its fan-out can exhaust
+  the Worker subrequest budget before the required GEX reads. Missing enrichment
+  is explicit in snapshot warnings. `WORKER_SUBREQUEST_LIMIT` identifies runtime
+  exhaustion separately from a data-contract rejection.
+- A nonfatal source collection failure remains FAILED in the collection ledger,
+  but the scheduled decision still reads the retained canonical D1 snapshot and
+  executes the existing schema/35-minute Risk Gate. Record the collection failure
+  in decision facts and warnings; never relabel a retained snapshot as newly
+  collected. Storage/budget/runtime exhaustion still stops immediately.
+- A decision completed after collection failure is a DEGRADED scheduler tick:
+  advance to the next quarter-hour without replay, retaining failure evidence.
+  Watchdog reconciliation distinguishes absent invocations from observed blocked
+  ticks and leaves active ticks alone. Same-tick retries preserve alert receipts
+  so the 30-minute alert deduplication window survives retries.
+
 - `generatedAt` is ISO; display text belongs in `displayTimeLabel`.
+- Option-chain adapters expose IV in percentage points; effective cell IV and
+  Black-Scholes inputs use decimals. Engine v3 converts once without magnitude
+  heuristics or a 1% floor. Pressure comparisons reset across engine versions;
+  retained older snapshots keep their original evidence and are not rewritten.
+  Normalized CBOE chain cache keys use `SPX:CBOE_DELAYED:IV3`; fresh and stale
+  lookups cannot reuse chains normalized with the previous IV heuristic.
+  Directional decisions require the current calculation-engine version in replay
+  evidence; older or unversioned GEX vetoes new entries to HOLD without blocking
+  HOLD/CLOSE. A retained snapshot is not upgraded by relabelling its version.
 - Evidence uses immutable `snapshotId`, schema version, provider/fallback data,
   source timestamp, normalized payload hash, and
   `replayGrade=NORMALIZED_CANONICAL`. Raw Yahoo/CBOE payloads are not persisted.
@@ -82,7 +108,10 @@ the scheduler Durable Object, D1 ledger, or Telegram delivery.
 - GEX API status is READY, EMPTY, or ERROR. Missing D1/table is 503, read failure
   is 500, and only READY may be cached. Missing URL `snapshot` remains null.
 - Opening baseline collection runs at 09:45 ET for the delayed 09:30 bucket, with
-  fresh CBOE-only retries at 09:47 and 09:50. Before any generated opening snapshot
+  fresh CBOE-first retries at 09:47 and 09:50, using the same Yahoo fallback as the
+  first attempt when CBOE is unavailable. Retries bypass both fresh and stale
+  CBOE caches and fetch Yahoo chains anew; fallback never bypasses opening coverage.
+  Before any generated opening snapshot
   is persisted, at least 49 of 61 same-day audited strikes at 5-point increments
   within +/-150 points of rounded spot must be priced. Sparse coverage and source
   failures retry; D1/budget and malformed-contract failures stop. Retry alarms more
@@ -122,7 +151,11 @@ the scheduler Durable Object, D1 ledger, or Telegram delivery.
   including the early-close calendar. Recovery is limited to three reads per
   failed sequence, even when an HTML/invalid response has no provider identity;
   the overlay has its own explicit retry. Initial requests settle before timers
-  may refresh them. Historical and closed sessions require manual price retry.
+  may refresh them. At the regular or early close, both price consumers independently
+  verify completion with at most three reads within 15 minutes; a verified CLOSED
+  source stops these reads. Historical sessions and exhausted closing recovery
+  require manual price retry. D1 session transitions refresh synchronously rather
+  than returning a pre-open/pre-close TTL hit or scheduling only background work.
 - A display-only expiry clock keeps Compass and pressure spot/EM source states,
   overview context and live pulse in agreement after network polling stops.
   It preserves the 10-minute stale ceiling and 5-second future-skew tolerance.

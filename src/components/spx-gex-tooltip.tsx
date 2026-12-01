@@ -41,7 +41,7 @@ export function SpxGexTooltip({
     <div
       id={id}
       role="tooltip"
-      className={`${interactive ? "pointer-events-auto" : "pointer-events-none"} fixed z-[1200] hidden overscroll-contain overflow-y-auto border border-cyan-300/70 bg-[#030b12]/95 p-3 font-mono text-[11px] leading-4 text-zinc-300 shadow-[0_16px_40px_rgba(0,0,0,.55)] backdrop-blur tabular-nums md:block`}
+      className={`${interactive ? "pointer-events-auto" : "pointer-events-none"} fixed z-1200 hidden overscroll-contain overflow-y-auto border border-cyan-300/70 bg-[#030b12]/95 p-3 font-mono text-[11px] leading-4 text-zinc-300 shadow-[0_16px_40px_rgba(0,0,0,.55)] backdrop-blur-sm tabular-nums md:block`}
       style={{ left: position.left, top: position.top, width: position.width, maxHeight: position.maxHeight }}
       data-spx-gex-tooltip-surface={surface}
       data-spx-gex-pressure-tooltip={surface === "pressure" ? "desktop" : undefined}
@@ -77,6 +77,6 @@ export function SpxGexInlineTooltip({
 export const SpxGexTooltipSection = ({ label, children }: { label?: string; children: ReactNode }) => (
   <div className="border-t border-white/10 pt-2 first:border-t-0 first:pt-0">
     {label && <div className="mb-1 font-black uppercase tracking-[0.12em] text-cyan-300/70">{label}</div>}
-    <div className="space-y-1 break-words">{children}</div>
+    <div className="space-y-1 wrap-break-word">{children}</div>
   </div>
 );

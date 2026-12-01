@@ -4,6 +4,7 @@ import { formatSpxGexCompactExposure } from "@/lib/spx-gex-heatmap";
 import { isFreshSpx0DteSample, shouldRefreshSpxCurrentSession } from "@/lib/spx-price-action-compass";
 import { projectSpxDisplaySource } from "@/lib/spx-display-freshness";
 import { useSpxDisplayClock } from "@/hooks/use-spx-display-clock";
+import { useSpxSessionFinalization } from "@/hooks/use-spx-session-finalization";
 import { buildSpxFailureDetails, formatSpxFailureDetails, parseSpxBoardResponse, spxFailureMessage, type SpxFailureDetails } from "@/lib/spx-board-response";
 import { SafeJsonResponseError } from "@/lib/safe-json-response";
 import type { PressureOverview } from "./spx-board-overview";
@@ -299,6 +300,7 @@ export function SpxGexPressureMatrix({ selectedDate, selectedMinute, pressureRef
   const [matrixRailWidth, setMatrixRailWidth] = useState(0);
   const [overlayRefreshKey, setOverlayRefreshKey] = useState(0);
   const [overlayLoading, setOverlayLoading] = useState(false);
+  const overlayFinalizationKey = useSpxSessionFinalization(enabled ? selectedDate : null, priceOverlay?.data?.source, overlayLoading);
   const matrixScrollRef = useRef<HTMLDivElement>(null);
   const dataRef = useRef(data);
   const activeCellRef = useRef(activeCell);
@@ -534,7 +536,7 @@ export function SpxGexPressureMatrix({ selectedDate, selectedMinute, pressureRef
     };
     void load();
     return () => { controller.abort(); overlayLoadingRef.current = false; };
-  }, [enabled, overlayRefreshKey, selectedDate]);
+  }, [enabled, overlayFinalizationKey, overlayRefreshKey, selectedDate]);
 
   const pressure = data?.selectedDate === selectedDate ? data.pressure : null;
   useEffect(() => {
@@ -706,7 +708,7 @@ export function SpxGexPressureMatrix({ selectedDate, selectedMinute, pressureRef
             {pressure.warnings.length > 0 && <div className="border-b border-amber-300/20 bg-amber-300/10 px-3 py-2 text-xs text-amber-100" role="status" data-spx-gex-pressure-warning="true">{pressure.warnings.join(" ")}</div>}
             {reconnecting && <div className="border-b border-amber-300/20 bg-amber-300/10 px-3 py-2 text-xs text-amber-100" role="status">Reconnecting SPX source…</div>}
             {refreshError && <div className="border-b border-amber-300/20 bg-amber-300/10 px-3 py-2 text-xs text-amber-100" role="status" data-spx-gex-pressure-refresh-stale="true">Refresh failed; showing the last verified GEX matrix from {pressure.tradingDate} {pressure.latest.snapshotTimeEt} ET.<details><summary className="cursor-pointer">Matrix diagnostics</summary><p className="break-all">{formatSpxFailureDetails(refreshError)}</p></details></div>}
-            {(priceOverlay?.error || expectedMoveCode) && <details data-spx-price-overlay-diagnostics="true" className="p-2 text-xs text-zinc-400"><summary className="cursor-pointer">Price overlay diagnostics</summary><p className="break-all">{formatSpxFailureDetails(priceOverlayDiagnostic)}</p></details>}
+            {(priceOverlay?.error || expectedMoveCode || priceOverlay?.data?.source.sharedCache?.refreshError) && <details data-spx-price-overlay-diagnostics="true" className="p-2 text-xs text-zinc-400"><summary className="cursor-pointer">Price overlay diagnostics</summary><p className="break-all">{formatSpxFailureDetails(priceOverlayDiagnostic)}</p>{priceOverlay?.data?.source.sharedCache?.refreshError && <p>Last shared-cache refresh error: {priceOverlay.data.source.sharedCache.refreshError}</p>}</details>}
            {priceOverlayWarning && <div className="border-b border-cyan-300/20 bg-cyan-300/5 px-3 py-2 text-xs text-cyan-100" role="status" data-spx-gex-pressure-spot-warning="true">{priceOverlayWarning}</div>}
             {outsideGexCoverage && <div className="border-b border-amber-300/20 bg-amber-300/10 px-3 py-2 text-xs text-amber-100" role="status" data-spx-gex-pressure-coverage-warning="true">Displayed strikes extend beyond available 0DTE GEX coverage. Empty rows show price context only, not GEX data.</div>}
             {missingBaselineRows > 0 && <div className="border-b border-amber-300/20 bg-amber-300/10 px-3 py-2 text-xs text-amber-100" role="status" data-spx-gex-pressure-baseline-warning="true">Opening baseline unavailable for {missingBaselineRows} of {displayPressure!.rows.length} displayed strikes. Change colors are unavailable for those strikes; blank cells do not mean zero change. Current GEX and the price line remain independent.</div>}
@@ -714,16 +716,16 @@ export function SpxGexPressureMatrix({ selectedDate, selectedMinute, pressureRef
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#123142] bg-[#07141e] px-3 py-2 font-mono text-[10px] text-cyan-100">
               <span data-spx-gex-pressure-view-range="true">STRIKES {strikeFormatter.format(displayPressure!.strikeRange.lower)}–{strikeFormatter.format(displayPressure!.strikeRange.upper)} · 21 ROWS{strikePanSteps === 0 ? " · FOLLOWING SPOT" : " · MANUAL VIEW"}{spotOutsideView ? " · SPOT OUTSIDE VIEW" : pricePathOutsideView ? " · PRICE PATH CLIPPED TO VIEW" : ""}</span>
               <div className="flex flex-wrap items-center gap-1.5" aria-label="Pressure matrix strike range controls">
-                <button type="button" className="border border-cyan-300/40 px-2 py-1 hover:bg-cyan-300/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200" onClick={() => { setActiveCell(null); setStrikePanSteps((current) => current + 1); }}>HIGHER +50</button>
-                <button type="button" className="border border-cyan-300/40 px-2 py-1 hover:bg-cyan-300/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200 disabled:cursor-default disabled:opacity-40" onClick={() => { setActiveCell(null); setStrikePanSteps(0); }} disabled={strikePanSteps === 0}>CENTER SPOT</button>
-                <button type="button" className="border border-cyan-300/40 px-2 py-1 hover:bg-cyan-300/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200" onClick={() => { setActiveCell(null); setStrikePanSteps((current) => current - 1); }}>LOWER −50</button>
+                <button type="button" className="border border-cyan-300/40 px-2 py-1 hover:bg-cyan-300/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-200" onClick={() => { setActiveCell(null); setStrikePanSteps((current) => current + 1); }}>HIGHER +50</button>
+                <button type="button" className="border border-cyan-300/40 px-2 py-1 hover:bg-cyan-300/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-200 disabled:cursor-default disabled:opacity-40" onClick={() => { setActiveCell(null); setStrikePanSteps(0); }} disabled={strikePanSteps === 0}>CENTER SPOT</button>
+                <button type="button" className="border border-cyan-300/40 px-2 py-1 hover:bg-cyan-300/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-200" onClick={() => { setActiveCell(null); setStrikePanSteps((current) => current - 1); }}>LOWER −50</button>
               </div>
             </div>
 
           <div className="min-w-0">
             <div
               ref={matrixScrollRef}
-              className="min-w-0 self-start overflow-x-auto [scrollbar-width:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-200 [&::-webkit-scrollbar]:hidden"
+              className="min-w-0 self-start overflow-x-auto scrollbar-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-200 [&::-webkit-scrollbar]:hidden"
               data-spx-gex-pressure-scroll="true"
               onScroll={() => setActiveCell(null)}
               tabIndex={0}
@@ -749,7 +751,7 @@ export function SpxGexPressureMatrix({ selectedDate, selectedMinute, pressureRef
                         {(slot.isMajor || slot.snapshotMinuteEt === selectedMinute) && <span className="whitespace-nowrap text-[9px]">{slot.snapshotTimeEt}</span>}
                         {!slot.isMajor && slot.snapshotMinuteEt !== selectedMinute && <span className="mt-1 h-1.5 w-px bg-cyan-200/25" aria-hidden="true" />}
                         {slot.snapshotMinuteEt === 9 * 60 + 30 && (
-                          <span className={`absolute whitespace-nowrap text-[6px] tracking-[-0.05em] text-cyan-300 ${slot.status === "READY" ? "bottom-1" : "bottom-3.5"}`}>OPENING BUCKET</span>
+                          <span className={`absolute whitespace-nowrap text-[6px] tracking-tighter text-cyan-300 ${slot.status === "READY" ? "bottom-1" : "bottom-3.5"}`}>OPENING BUCKET</span>
                         )}
                         {slot.status === "MISSING" && <span className="absolute bottom-1 text-[8px] font-black tracking-[-0.08em]">MISSING</span>}
                         {slot.status === "PENDING" && <span className="absolute bottom-1 text-[8px] font-black tracking-[-0.08em]">PENDING</span>}
@@ -809,7 +811,7 @@ export function SpxGexPressureMatrix({ selectedDate, selectedMinute, pressureRef
                             <button
                               key={key}
                               type="button"
-                              className="relative z-10 flex shrink-0 items-center justify-center border-b border-l border-[#102433] font-black hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-cyan-200 focus-visible:z-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
+                              className="relative z-10 flex shrink-0 items-center justify-center border-b border-l border-[#102433] font-black hover:outline-solid hover:outline-1 hover:-outline-offset-1 hover:outline-cyan-200 focus-visible:z-30 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-cyan-200"
                               style={{ width: effectiveCellWidth, minWidth: effectiveCellWidth, height: ROW_HEIGHT, minHeight: ROW_HEIGHT, ...getSpxPressureCellStyle(cell, slot.status !== "READY") }}
                               onMouseEnter={(event) => {
                                 if (!hoverSuppressedAfterScrollRef.current) activateCell(event.currentTarget, row.strike, cell, false);
