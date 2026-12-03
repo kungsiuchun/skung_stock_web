@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { buildSpxFailureDetails, emptySpxBoard, formatSpxFailureDetails, parseSpxBoardResponse } from "../src/lib/spx-board-response";
+import { buildSpxFailureDetails, emptySpxBoard, formatSpxFailureDetails, getSpxSnapshotRecoveryDelay, parseSpxBoardResponse } from "../src/lib/spx-board-response";
 import { SafeJsonResponseError } from "../src/lib/safe-json-response";
 import { buildSpxGexUatFixture } from "../src/lib/spx-gex-uat-fixture";
 import { buildSpxGexPressureMatrixFromFrames, getSpxGexPressureRecoveryDelay } from "../src/lib/spx-gex-pressure-matrix";
@@ -10,6 +10,15 @@ import { writeSpxEdgeCache } from "../functions/api/_spx-edge-cache";
 import { runSpxRequest, SpxRequestTimeoutError } from "../src/lib/spx-request-lane";
 
 const model = buildSpxGexUatFixture();
+
+it("bounds snapshot recovery and excludes schema, quota, and configuration failures", () => {
+  for (const httpStatus of [null, 500, 502, 503, 504]) {
+    assert.deepEqual([0, 1, 2, 3].map(attempt => getSpxSnapshotRecoveryDelay({ httpStatus, code: "SPX_GEX_D1_READ_FAILED" }, attempt)), [1000, 3000, 10000, null]);
+  }
+  for (const [httpStatus, code] of [[200, "SCHEMA_INVALID"], [500, "SCHEMA_INVALID"], [200, "INVALID_JSON"], [429, "D1_SAFETY_CUTOFF"], [503, "SPX_RECAP_DB_BINDING_MISSING"], [503, "SPX_GEX_INTRADAY_TABLE_MISSING"]] as const) {
+    assert.equal(getSpxSnapshotRecoveryDelay({ httpStatus, code }, 0), null);
+  }
+});
 const ready = () => ({ ...emptySpxBoard, status: "READY", selectedDate: model.session!.tradingDate, selectedSnapshot: model.session, sessions: [model.session], heatmap: structuredClone(model) });
 const pressureReady = () => ({
   status: "READY" as const,

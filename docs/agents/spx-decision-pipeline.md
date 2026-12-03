@@ -169,9 +169,18 @@ the scheduler Durable Object, D1 ledger, or Telegram delivery.
   date; manual snapshot retry resets that budget. Full holidays do not poll;
   canonical GEX retains its 15-minute collection window after regular or early
   close. An automatic refresh never interrupts a pending snapshot request.
+- Snapshot transport/5xx errors have three bounded recovery reads at 1/3/10
+  seconds, independently of market hours, including an initial pinned or legacy
+  selection. Recovery preserves that selection and does not replay playback.
+  Schema, quota and missing-binding/table failures stay explicit without recovery
+  loops. A successful current-date latest read after the collection window completes
+  closing revalidation; a failed attempt cannot consume that success marker.
 
 - `npm run dev:spx-uat` uses the isolated `.wrangler/spx-uat` fixture.
 - `npm run test:spx-board:uat` verifies the compact overview, date/timeframe
   cancellation, fault classification, bounded retry, and explicit recovery.
+- `npm run test:spx-initial-recovery:uat` verifies automatic D1 read recovery
+  after close and on weekends, exact pinned/legacy selections, cancellation and
+  the persistent-failure ceiling without manual refresh.
 - `npm run dev:spx-live` proxies only the production GEX GET route read-only.
 - Vite is strict port 5173; Pages is 8788.

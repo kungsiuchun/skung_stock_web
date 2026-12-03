@@ -18,6 +18,7 @@
     "spx:backfill": "tsx scripts/backfill-spx-recap.ts --apply",
     "test:spx-gex": "node --import tsx --test tests/spx-gex-heatmap.test.ts tests/spx-decision-pipeline.test.ts tests/spx-delivery-recovery.test.ts tests/spx-worker-auth.test.ts tests/spx-worker-agent-output.test.ts tests/spx-board-response.test.ts tests/spx-gex-collection-lifecycle.test.ts tests/spx-market-scheduler.test.ts tests/spx-operational-health.test.ts tests/spx-recap-normalizer.test.ts",
     "test:spx-board:uat": "node --import tsx tests/spx-board-redesign.uat.cjs",
+    "test:spx-initial-recovery:uat": "node --import tsx tests/spx-initial-read-recovery.uat.cjs",
     "test:spx-gex-playback:uat": "node tests/spx-gex-playback.uat.cjs",
     "test:spx-pa": "node --import tsx --test tests/spx-price-action-compass.test.ts tests/spx-close-freshness.test.ts",
     "test:finance-agent-tools-smoke": "node --import tsx --test tests/finance-agent-tools-smoke.test.ts",
