@@ -520,6 +520,14 @@ export interface SpxFailureDetails {
   rayId: string | null;
 }
 
+/** Recover transient reads without retrying invalid data, configuration, or quota denials. */
+export const getSpxSnapshotRecoveryDelay = (failure: Pick<SpxFailureDetails, "httpStatus" | "code">, attempt: number) => {
+  if (!Number.isInteger(attempt) || attempt < 0
+    || failure.httpStatus !== null && failure.httpStatus < 500
+    || ["SCHEMA_INVALID", "INVALID_JSON", "SPX_RECAP_DB_BINDING_MISSING", "SPX_GEX_INTRADAY_TABLE_MISSING", "D1_SAFETY_CUTOFF"].includes(failure.code)) return null;
+  return [1_000, 3_000, 10_000][attempt] ?? null;
+};
+
 export const buildSpxFailureDetails = (input: {
   response?: Response;
   error?: unknown;

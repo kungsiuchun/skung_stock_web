@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { emptySpxBoard, parseSpxBoardResponse, spxFailureMessage, type SpxGexHeatmapResponse } from "@/lib/spx-board-response";
+import { emptySpxBoard, getSpxSnapshotRecoveryDelay, parseSpxBoardResponse, spxFailureMessage, type SpxGexHeatmapResponse } from "@/lib/spx-board-response";
 import { SafeJsonResponseError } from "@/lib/safe-json-response";
 import { runSpxRequest, SpxRequestTimeoutError } from "@/lib/spx-request-lane";
-import { getEarlyCloseMarketHolidayKeys, isNyseTradingDay } from "@/lib/nyse-calendar";
+import { getNyseSessionCloseMinuteEt } from "@/lib/nyse-calendar";
 type BoardRequestPhase = "LOADING" | "READY" | "EMPTY" | "ERROR";
 
 interface BoardRequestState {
@@ -108,6 +108,7 @@ export function useSpxGexBoard() {
   const navigationModeRef = useRef<SpxGexBoardLoadMode>(initialSelection.mode);
   const postCloseGexRevalidationDateRef = useRef<string | null>(null);
   const automaticReadRef = useRef({ date: "", failures: 0 });
+  const readRecoveryRef = useRef({ attempts: 0, selection: null as { date?: string; snapshotMinute?: number | null; navigationMode: SpxGexBoardLoadMode } | null });
   const requestPendingRef = useRef(false);
   const playbackRunRef = useRef(0);
   const playbackStateRef = useRef({
@@ -134,8 +135,12 @@ export function useSpxGexBoard() {
     snapshotMinute?: number | null,
     options: { playback?: boolean; navigationMode?: SpxGexBoardLoadMode; automatic?: boolean } = {},
   ) => {
-    if (!options.automatic) automaticReadRef.current = { date: currentEtClock().tradingDate, failures: 0 };
+    if (!options.automatic) {
+      automaticReadRef.current = { date: currentEtClock().tradingDate, failures: 0 };
+      readRecoveryRef.current.attempts = 0;
+    }
     const requestedNavigationMode = options.navigationMode || navigationModeRef.current;
+    readRecoveryRef.current.selection = options.playback ? null : { date, snapshotMinute, navigationMode: requestedNavigationMode };
     activeRequestRef.current?.abort();
     const controller = new AbortController();
     activeRequestRef.current = controller;
@@ -190,6 +195,8 @@ export function useSpxGexBoard() {
         return "FAILED";
       }
 
+      readRecoveryRef.current.attempts = 0;
+      automaticReadRef.current.failures = 0;
       setData(payload);
       setRequestState({
         phase: "READY",
@@ -203,6 +210,12 @@ export function useSpxGexBoard() {
       setSelectedMinute(payload.selectedSnapshot?.snapshotMinuteEt ?? null);
       if (payload.selectedDate && payload.selectedSnapshot?.snapshotMinuteEt !== undefined) {
         const resolvedNavigationMode = resolveSpxGexBoardNavigationMode(requestedNavigationMode, payload);
+        const clock = currentEtClock();
+        const closeMinute = getNyseSessionCloseMinuteEt(clock.tradingDate);
+        if (resolvedNavigationMode === "latest" && payload.selectedDate === clock.tradingDate
+          && closeMinute !== null && clock.minuteEt > closeMinute + 15) {
+          postCloseGexRevalidationDateRef.current = clock.tradingDate;
+        }
         commitNavigationMode(resolvedNavigationMode);
         window.history.replaceState(
           null,
@@ -245,24 +258,50 @@ export function useSpxGexBoard() {
     return () => activeRequestRef.current?.abort();
   }, [initialSelection.date, initialSelection.mode, initialSelection.snapshot, loadHeatmap]);
 
+  useEffect(() => {
+    if (loading || requestState.phase !== "ERROR" || !readRecoveryRef.current.selection) return undefined;
+    const delay = getSpxSnapshotRecoveryDelay({ httpStatus: requestState.httpStatus, code: requestState.errorCode || "TRANSPORT_ERROR" }, readRecoveryRef.current.attempts);
+    if (delay === null) return undefined;
+    const version = requestVersionRef.current;
+    const dueAt = Date.now() + delay;
+    let triggered = false;
+    const recover = () => {
+      if (triggered || document.visibilityState !== "visible" || Date.now() < dueAt
+        || requestPendingRef.current || requestVersionRef.current !== version) return;
+      const selection = readRecoveryRef.current.selection;
+      if (!selection) return;
+      triggered = true;
+      readRecoveryRef.current.attempts += 1;
+      if (selection.navigationMode === "latest") automaticReadRef.current.failures += 1;
+      void loadHeatmap(selection.date, selection.snapshotMinute, { navigationMode: selection.navigationMode, automatic: true }).then(result => {
+        if (result === "READY") setPressureRefreshKey(current => current + 1);
+      });
+    };
+    const timer = window.setTimeout(recover, delay);
+    document.addEventListener("visibilitychange", recover);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", recover); };
+  }, [loadHeatmap, loading, requestState]);
 
   useEffect(() => {
-    if (!initialHeatmapSettled || navigationMode !== "latest" || playing) return undefined;
+    if (!initialHeatmapSettled || navigationMode !== "latest" || playing || requestState.phase === "ERROR") return undefined;
     const refreshVisibleCurrentSession = () => {
       const clock = currentEtClock();
-      if (document.visibilityState !== "visible" || requestPendingRef.current || !isNyseTradingDay(clock.tradingDate)) return;
+      if (document.visibilityState !== "visible" || requestPendingRef.current) return;
+      const closeMinute = getNyseSessionCloseMinuteEt(clock.tradingDate);
+      if (closeMinute === null) return;
       if (automaticReadRef.current.date !== clock.tradingDate) automaticReadRef.current = { date: clock.tradingDate, failures: 0 };
       if (automaticReadRef.current.failures >= 3) return;
-      const closeMinute = getEarlyCloseMarketHolidayKeys(Number(clock.tradingDate.slice(0, 4))).has(clock.tradingDate) ? 780 : 960;
       const isLiveSession = clock.minuteEt >= 570 && clock.minuteEt <= closeMinute + 15;
       const needsPostCloseRevalidation = clock.minuteEt > closeMinute + 15 && postCloseGexRevalidationDateRef.current !== clock.tradingDate;
       if (!isLiveSession && !needsPostCloseRevalidation) return;
-      if (needsPostCloseRevalidation) postCloseGexRevalidationDateRef.current = clock.tradingDate;
       // An undated read is required here: a dated read can never discover the
       // first canonical GEX snapshot after an ET trading-date rollover.
       automaticReadRef.current.failures += 1;
       void loadHeatmap(undefined, null, { navigationMode: "latest", automatic: true }).then((result) => {
-        if (result === "READY") automaticReadRef.current.failures = 0;
+        if (result === "READY") {
+          automaticReadRef.current.failures = 0;
+          if (needsPostCloseRevalidation) postCloseGexRevalidationDateRef.current = clock.tradingDate;
+        }
         // Pressure is canonical D1 GEX and follows only the latest-GEX path.
         // Current-session 0DTESPX revalidation is deliberately independent.
         if (result !== "STALE") setPressureRefreshKey((current) => current + 1);
@@ -272,12 +311,14 @@ export function useSpxGexBoard() {
     document.addEventListener("visibilitychange", refreshVisibleCurrentSession);
     // The live interval is intentionally not fired on mount. After close,
     // however, a background tab must obtain the completed same-day snapshot.
-    if (currentEtClock().minuteEt > 975) refreshVisibleCurrentSession();
+    const clock = currentEtClock();
+    const closeMinute = getNyseSessionCloseMinuteEt(clock.tradingDate);
+    if (closeMinute !== null && clock.minuteEt > closeMinute + 15) refreshVisibleCurrentSession();
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refreshVisibleCurrentSession);
     };
-  }, [initialHeatmapSettled, loadHeatmap, navigationMode, playing]);
+  }, [initialHeatmapSettled, loadHeatmap, navigationMode, playing, requestState.phase]);
 
   useEffect(() => {
     if (!playing) return undefined;
