@@ -12,6 +12,9 @@ the scheduler Durable Object, D1 ledger, or Telegram delivery.
   `DEGRADED HOLD`; it cannot manufacture direction.
 - Persist lifecycle evidence in `spx_decision_runs`, append-only
   `spx_run_lifecycle_events`, and `spx_delivery_outbox` from migration `0007`.
+- Keep the pre-risk CIO plan in `cio_decision_json`. New final HOLD/CLOSE
+  records omit proposed entry levels. Record the final gate reason on a veto
+  and derive the position directive from the final action and held side.
 - Diagnostics support `run_id`, `retry_run_id`, and `lifecycle_date`. Telegram
   succeeds only when a `message_id` is persisted; logs prove nothing.
 - Manual/debug runs are preview-only unless `deliver` is explicit. Scheduled

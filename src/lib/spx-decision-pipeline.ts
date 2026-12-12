@@ -483,6 +483,9 @@ export function applyRiskGate(
   directive: RiskGateDirective,
   currentPosition: SpxPosition,
 ): RiskGateResult {
+  if (directive.disposition === "PASS" && cioDecision.action === "CLOSE" && currentPosition === "NONE") {
+    directive = { disposition: "VETO_TO_HOLD", reason: "no_open_position_to_close" };
+  }
   if (directive.disposition === "PASS") {
     return {
       action: cioDecision.action,
@@ -514,10 +517,12 @@ export function applyRiskGate(
   throw new Error(`Risk Gate cannot create directional action: ${String((directive as { disposition?: unknown }).disposition)}`);
 }
 
-const withFinalAction = (cio: CioDecision, risk: RiskGateResult): CioDecision => ({
+export const withFinalAction = (cio: CioDecision, risk: RiskGateResult): CioDecision => ({
   ...cio,
   decisionStatus: cio.decisionStatus || resolveSpxDecisionStatus(cio.modelStatus),
   action: risk.action,
+  ...(risk.action === "HOLD" || risk.action === "CLOSE"
+    ? { executionPlan: undefined, entry: null, invalidation: null, targets: [] } : {}),
   thesis: risk.disposition === "PASS" ? cio.thesis : `${cio.thesis} Risk Gate: ${risk.reason}`,
 });
 
@@ -769,6 +774,10 @@ export function formatTelegramDecisionMessage(input: TelegramDecisionMessageInpu
     if (riskGate.reason.startsWith("canonical_gex_schema_mismatch")) return "Canonical GEX schema 不相容，禁止方向性開倉";
     if (riskGate.reason.startsWith("canonical_gex_engine_mismatch")) return "GEX 計算版本未通過目前校驗，禁止方向性開倉";
     if (riskGate.reason === "end_of_day_flatten") return "收市前策略平倉；不留策略過夜倉";
+    if (riskGate.reason === "no_open_position_to_close") return "目前沒有策略持倉可平倉";
+    if (riskGate.reason === "Execution entry veto: m5_confirmation_failed") return "最近一支已收市五分鐘 K 線未確認入場方向";
+    if (riskGate.reason === "Execution exit veto: numeric invalidation/target or Risk Gate close requirement not met.") return "尚未觸發平倉條件，維持原有持倉";
+    if (riskGate.reason.endsWith(":canonical_gex_missing")) return "Canonical GEX 缺失，禁止方向性開倉";
     if (riskGate.disposition === "REQUIRE_CLOSE") return "安全條件要求關閉現有持倉";
     return "安全條件未通過，方向性交易已否決";
   })();

@@ -6,6 +6,7 @@ import {
   InMemorySpxDecisionStore,
   applyPositionTransitionGuard,
   applyRiskGate,
+  withFinalAction,
   dispatchSpxDecisionDelivery,
   findMissingScheduledRuns,
   getCanonicalGexRiskDirective,
@@ -622,6 +623,9 @@ test("position directives distinguish flat wait, hold, and Risk Gate required cl
   };
 
   assert.equal(applyRiskGate(hold, { disposition: "PASS", reason: "clear" }, "NONE").positionDirective, "FLAT_WAIT");
+  assert.deepEqual(applyRiskGate({ ...hold, action: "CLOSE" }, { disposition: "PASS", reason: "clear" }, "NONE"), {
+    action: "HOLD", cioAction: "CLOSE", positionDirective: "FLAT_WAIT", disposition: "VETO_TO_HOLD", reason: "no_open_position_to_close",
+  });
   assert.equal(applyRiskGate(hold, { disposition: "PASS", reason: "clear" }, "CALL").positionDirective, "HOLD_CALL");
   assert.equal(applyRiskGate(hold, { disposition: "REQUIRE_CLOSE", reason: "risk" }, "PUT").positionDirective, "CLOSE_PUT");
 });
@@ -746,6 +750,14 @@ test("Risk Gate can pass, veto to HOLD, or require CLOSE, but cannot create/reve
   };
 
   assert.equal(applyRiskGate(openCall, { disposition: "PASS", reason: "clear" }, "NONE").action, "OPEN_CALL");
+  const veto = applyRiskGate(openCall, { disposition: "VETO_TO_HOLD", reason: "Execution entry veto: m5_confirmation_failed" }, "NONE");
+  const final = withFinalAction(openCall, veto);
+  assert.equal(final.action, "HOLD");
+  assert.equal(final.entry, null);
+  assert.equal(final.invalidation, null);
+  assert.deepEqual(final.targets, []);
+  assert.match(final.thesis, /m5_confirmation_failed/);
+  assert.equal(openCall.entry, "above 7530");
   assert.equal(applyRiskGate(openCall, { disposition: "VETO_TO_HOLD", reason: "stale data" }, "NONE").action, "HOLD");
   assert.equal(applyRiskGate(openCall, { disposition: "REQUIRE_CLOSE", reason: "position timeout" }, "PUT").action, "CLOSE");
   assert.throws(

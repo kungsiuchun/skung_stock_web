@@ -72,6 +72,7 @@ interface OptionLeg {
 interface OptionChain {
   symbol: string;
   spot: number;
+  quoteChange?: SpxGexOptionChain["quoteChange"];
   expiries: string[];
   selectedExpiry: string | null;
   calls: OptionLeg[];
@@ -425,6 +426,10 @@ const fetchOptions = async (symbol: string, expiry?: string): Promise<OptionChai
   return {
     symbol: displaySymbol,
     spot: round(spot),
+    quoteChange: {
+      change: fmtSigned(toOptionalNumber(quote.regularMarketChange)),
+      changePercent: fmtPct(toOptionalNumber(quote.regularMarketChangePercent)),
+    },
     expiries,
     selectedExpiry,
     calls: (selected.calls || []).map(normalizeOptionLeg).filter((leg: OptionLeg | null): leg is OptionLeg => leg !== null),
