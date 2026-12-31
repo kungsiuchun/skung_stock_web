@@ -898,6 +898,13 @@ test("directional CIO evidence that cites stale canonical GEX is vetoed to DEGRA
   assert.match(result.run.degradedReason || "", /canonical_gex_stale/);
   assert.match(sent[0], /Yahoo 限流/);
   assert.doesNotMatch(sent[0], /現價在上方|現價在下方/);
+  const retained = formatTelegramDecisionMessage({
+    run: result.run, cioDecision: result.run.cioDecision!, riskGate: result.run.riskGate!, council: allHoldCouncil,
+    snapshot: { ...staleGexSnapshot, sourceFreshness: { canonicalGex: {
+      source: "Yahoo", observedAt: "2026-07-13T18:15:00Z", status: "FALLBACK", ageMs: 30.1 * 60_000,
+    } } },
+  });
+  assert.match(retained, /Yahoo 限流，沿用30.1 分鐘前的快照/);
   assert.equal(store.getRun("stale-gex-direction")?.snapshot?.replayGrade, "NORMALIZED_CANONICAL");
   assert.equal(store.getRun("stale-gex-direction")?.snapshot?.replayEvidence?.gex?.payloadHash, "fnv1a64:test");
 });

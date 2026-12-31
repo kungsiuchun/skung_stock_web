@@ -196,11 +196,11 @@ const normalizeToolTicker = (params: Record<string, unknown>, fallback = DEFAULT
   );
 
 export class YahooDataError extends Error {
-  constructor(message: string, public status = 502, readonly retryAfter: string | null = null) { super(message); }
+  constructor(message: string, public status = 502) { super(message); }
 }
 
-export const yahooJson = async <T>(url: string, options: RequestInit = {}, maxBytes = 2 * 1024 * 1024) => {
-  const { response, text } = await fetchBoundedText(url, {
+export const yahooJson = async <T>(url: string, options: RequestInit = {}, maxBytes = 2 * 1024 * 1024, read = fetchBoundedText) => {
+  const { response, text } = await read(url, {
     ...options,
     headers: {
       "User-Agent": YAHOO_UA,
@@ -209,33 +209,33 @@ export const yahooJson = async <T>(url: string, options: RequestInit = {}, maxBy
     },
   }, maxBytes);
   if (!response.ok) {
-    throw new YahooDataError(`Yahoo request failed HTTP ${response.status}.`, response.status === 429 ? 429 : 502, response.headers.get("retry-after"));
+    throw new YahooDataError(`Yahoo request failed HTTP ${response.status}.`, response.status === 429 ? 429 : 502);
   }
   try { return JSON.parse(text) as T; }
   catch { throw new YahooDataError("Yahoo response was not valid JSON."); }
 };
 
-const getYahooSession = async () => {
+const getYahooSession = async (read = fetchBoundedText) => {
   const now = Date.now();
   if (yahooSession && now - yahooSession.fetchedAt < SESSION_TTL_MS) return yahooSession;
 
-  const { response: cookieResponse } = await fetchBoundedText("https://fc.yahoo.com", {
+  const { response: cookieResponse } = await read("https://fc.yahoo.com", {
     headers: { "User-Agent": YAHOO_UA },
   }, 64 * 1024);
-  if (cookieResponse.status === 429) throw new YahooDataError("Yahoo cookie request failed HTTP 429.", 429, cookieResponse.headers.get("retry-after"));
+  if (cookieResponse.status === 429) throw new YahooDataError("Yahoo cookie request failed HTTP 429.", 429);
   const cookieHeaders = (cookieResponse.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() || [cookieResponse.headers.get("set-cookie") || ""];
   const pairs = cookieHeaders.flatMap(value => value.split(/,(?=\s*[^;,\s=]+=)/))
     .map(value => value.split(";")[0].trim()).filter(value => /^[^\s;,=]+=[^\s;,]+$/.test(value));
   const cookie = [...new Map(pairs.map(pair => [pair.slice(0, pair.indexOf("=")), pair])).values()].join("; ");
   if (!cookie) throw new YahooDataError("Yahoo did not provide a valid session cookie.");
-  const { response: crumbResponse, text: crumb } = await fetchBoundedText("https://query2.finance.yahoo.com/v1/test/getcrumb", {
+  const { response: crumbResponse, text: crumb } = await read("https://query2.finance.yahoo.com/v1/test/getcrumb", {
     headers: {
       "User-Agent": YAHOO_UA,
       Cookie: cookie,
     },
   }, 4096);
   if (!crumbResponse.ok) {
-    throw new YahooDataError(`Yahoo crumb request failed HTTP ${crumbResponse.status}.`, crumbResponse.status === 429 ? 429 : 502, crumbResponse.headers.get("retry-after"));
+    throw new YahooDataError(`Yahoo crumb request failed HTTP ${crumbResponse.status}.`, crumbResponse.status === 429 ? 429 : 502);
   }
   if (!/^[A-Za-z0-9._~+/=-]{1,256}$/.test(crumb.trim())) throw new YahooDataError("Yahoo returned an invalid session crumb.");
 
@@ -247,12 +247,12 @@ const getYahooSession = async () => {
   return yahooSession;
 };
 
-export const yahooAuthedJson = async <T>(url: string) => {
-  const session = await getYahooSession();
+export const yahooAuthedJson = async <T>(url: string, read = fetchBoundedText) => {
+  const session = await getYahooSession(read);
   const separator = url.includes("?") ? "&" : "?";
   return yahooJson<T>(`${url}${separator}crumb=${encodeURIComponent(session.crumb)}`, {
     headers: { Cookie: session.cookie },
-  });
+  }, undefined, read);
 };
 
 const fetchChart = async (symbol: string, range = "1y", interval = "1d") => {
@@ -408,11 +408,11 @@ const fetchNews = async (symbol: string, relevanceKeywords: string[] = []) => {
   return rows.sort((a, b) => score(b) - score(a));
 };
 
-const fetchOptions = async (symbol: string, expiry?: string): Promise<OptionChain> => {
+const fetchOptions = async (symbol: string, expiry?: string, read = fetchBoundedText): Promise<OptionChain> => {
   const { displaySymbol, yahooSymbol } = resolveStocksWatcherYahooSymbol(symbol);
   const base = `https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(yahooSymbol)}`;
   const url = expiry ? `${base}?date=${secondsFromDate(expiry)}` : base;
-  const data = await yahooAuthedJson<Record<string, any>>(url);
+  const data = await yahooAuthedJson<Record<string, any>>(url, read);
   const result = data.optionChain?.result?.[0];
   if (!result) throw new Error(`No Yahoo options data for ${displaySymbol}`);
   const expiries = (result.expirationDates || []).map((value: number) => dateFromSeconds(value));
@@ -1410,6 +1410,12 @@ const extractSpxGexMarketContext = (
   };
 };
 
+export class SpxYahooRateLimit extends YahooDataError {
+  constructor(readonly details: {
+    step: "cookie" | "crumb" | "chain"; expiry: string; retry: "exhausted" | "outside_budget";
+  }) { super("Yahoo request failed HTTP 429.", 429); }
+}
+
 export class NativeSpxGexYahooClient implements SpxGexDataClient {
   // One client per collection. Keep successful expiries and spend at most one retry across all five.
   private retried = false;
@@ -1429,19 +1435,24 @@ export class NativeSpxGexYahooClient implements SpxGexDataClient {
   async getOptionsChain(expiry?: string): Promise<SpxGexOptionChain> {
     if (this.started) await this.wait(500);
     this.started = true;
-    try {
-      return await fetchOptions("^SPX", expiry);
-    } catch (error) {
-      if (!(error instanceof YahooDataError) || error.status !== 429 || this.retried) throw error;
-      const hint = error.retryAfter;
+    // Retry only the rejected HTTP read. A throttled crumb must not restart cookie acquisition.
+    return fetchOptions("^SPX", expiry, async (url, ...args) => {
+      const first = await fetchBoundedText(url, ...args);
+      if (first.response.status !== 429) return first;
+      const step = url === "https://fc.yahoo.com" ? "cookie" : url.endsWith("/getcrumb") ? "crumb" : "chain";
+      const limited = (retry: "exhausted" | "outside_budget") => new SpxYahooRateLimit({ step, expiry: expiry ?? "front", retry });
+      if (this.retried) throw limited("exhausted");
+      const hint = first.response.headers.get("retry-after");
       const delay = hint === null ? 3000 : /^\d+$/.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - Date.now();
-      if (!Number.isFinite(delay) || delay > 8000) throw error;
+      if (!Number.isFinite(delay) || delay > 8000) throw limited("outside_budget");
       this.retried = true;
       const waitMs = Math.max(3000, delay);
-      console.warn("[SPX_GEX] Yahoo HTTP 429", { expiry: expiry ?? "front", waitMs });
+      console.warn("[SPX_GEX] Yahoo HTTP 429", { step, expiry: expiry ?? "front", waitMs });
       await this.wait(waitMs);
-      return fetchOptions("^SPX", expiry);
-    }
+      const second = await fetchBoundedText(url, ...args);
+      if (second.response.status === 429) throw limited("exhausted");
+      return second;
+    });
   }
 
   async getOptions0Dte() {
