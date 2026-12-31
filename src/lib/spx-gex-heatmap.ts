@@ -50,6 +50,7 @@ export type SpxGexPricingQuality = "priced" | "repaired" | "partial" | "unpriced
 export interface SpxGexOptionChain {
   symbol: string;
   spot: number;
+  quoteChange?: Pick<SpxGexQuote, "change" | "changePercent">;
   expiries: string[];
   selectedExpiry: string | null;
   calls: SpxGexOptionLeg[];
@@ -512,7 +513,7 @@ const quoteFromChain = (chain: SpxGexOptionChain, quoteText?: string): SpxGexQuo
       // Chain spot is safer than failing a live snapshot because the quote table shape drifted.
     }
   }
-  return { ticker: "SPX", last: chain.spot, change: "n/a", changePercent: "n/a" };
+  return { ticker: "SPX", last: chain.spot, change: "n/a", changePercent: "n/a", ...chain.quoteChange };
 };
 
 const parseAvailableExpiries = (text: string) => {
@@ -2732,17 +2733,28 @@ const buildFromStructuredChains = async (options: {
   if (!options.dataClient.getOptionsChain) {
     throw new Error("SPX GEX heatmap requires structured option-chain data; legacy markdown path is disabled.");
   }
-  const quoteText = await options.dataClient.getQuotes();
   const frontChain = await options.dataClient.getOptionsChain();
+  const isYahoo = frontChain.source?.provider === "yahoo";
+  const quoteText = isYahoo ? undefined : await options.dataClient.getQuotes();
   const frontExpiry = frontChain.selectedExpiry || frontChain.expiries[0];
   if (!frontExpiry) throw new Error("SPX option chain returned no front expiry.");
   const selectedExpiries = selectActiveExpiries(frontChain.expiries, frontExpiry, DEFAULT_EXPIRY_COUNT);
   if (selectedExpiries.length < DEFAULT_EXPIRY_COUNT) {
     throw new Error(`Expected ${DEFAULT_EXPIRY_COUNT} active expiries from front expiry ${frontExpiry}, got ${selectedExpiries.length}.`);
   }
-  const chains = await Promise.all(selectedExpiries.map((expiry) => expiry === frontChain.selectedExpiry
-    ? frontChain
-    : options.dataClient.getOptionsChain!(expiry)));
+  const chains: SpxGexOptionChain[] = [];
+  const fetchExpiry = (expiry: string) => expiry === frontChain.selectedExpiry
+    ? frontChain : options.dataClient.getOptionsChain!(expiry);
+  const pending = [...selectedExpiries];
+  if (pending[0] === frontChain.selectedExpiry) {
+    chains.push(frontChain);
+    pending.shift();
+  }
+  if (isYahoo) {
+    for (const expiry of pending) chains.push(await fetchExpiry(expiry));
+  } else {
+    chains.push(...await Promise.all(pending.map(fetchExpiry)));
+  }
   const source = chains.find((chain) => chain.source)?.source;
   await options.onFetched?.({
     expiryCount: chains.length,

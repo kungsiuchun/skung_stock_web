@@ -508,6 +508,8 @@ test("directional execution requires numeric levels, an in-zone price, a confirm
     plan,
     actionLog: [],
   }).reason, "m5_confirmation_failed");
+  assert.equal(passesDirectionalEntryGate({ action: "OPEN_CALL", currentPrice: 7521,
+    completedM5Bars: [{ open: 0, close: 7522 }], plan, actionLog: [] }).reason, "m5_confirmation_missing");
   assert.equal(passesDirectionalEntryGate({
     action: "OPEN_CALL",
     currentPrice: 7521,
@@ -608,6 +610,8 @@ test("valid AI Council output rejects zero confidence and invalid HOLD evidence 
   assert.equal(result.ok, false);
   assert.equal(result.failureStatus, "model_output_schema_invalid");
   assert.deepEqual(result.attempts.map((attempt) => attempt.status), ["SCHEMA_INVALID", "SCHEMA_INVALID"]);
+  assert.deepEqual(result.attempts.map(attempt => attempt.invalidField), ["keys_exactly_five_required", "evidence_refs_not_in_projection"]);
+  assert.notEqual(result.attempts[0].requestHash, result.attempts[1].requestHash);
 });
 
 test("compact Council contract rejects legacy duplicated fields", async () => {

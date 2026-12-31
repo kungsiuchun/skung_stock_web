@@ -5,6 +5,8 @@ import { generateAndStoreSpxGexHeatmap, getSpxGexGenerationStatus, readSpxGexHea
 import { createSpxGexIntradayDataClient } from '../src/lib/spx-gex-cboe';
 import {
   applyRiskGate,
+  resolveLiveExitDirective,
+  withFinalAction,
   applyPositionTransitionGuard,
   dispatchSpxDecisionDelivery,
   formatTelegramDecisionMessage,
@@ -322,9 +324,10 @@ export const passesDirectionalEntryGate = (input: {
     return { ok: false as const, reason: "daily_directional_entry_limit", levels };
   }
   const bar = input.completedM5Bars.at(-1);
-  const open = Number(bar?.open);
-  const close = Number(bar?.close);
-  if (!Number.isFinite(open) || !Number.isFinite(close)) return { ok: false as const, reason: "m5_confirmation_missing", levels };
+  const open = bar?.open;
+  const close = bar?.close;
+  if (typeof open !== "number" || !Number.isFinite(open) || open <= 0
+    || typeof close !== "number" || !Number.isFinite(close) || close <= 0) return { ok: false as const, reason: "m5_confirmation_missing", levels };
   const confirmed = input.action === "OPEN_CALL" ? close >= open : close <= open;
   return confirmed
     ? { ok: true as const, reason: null, levels }
@@ -433,31 +436,20 @@ export const validateCioModelPlan = (
   };
 };
 
-const isStructuredOutputValid = (
-  callKind: StructuredOpenRouterCallKind,
-  value: any,
-  allowedEvidenceRefs?: Set<string>,
-) => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  if (callKind === "agent") {
-    const allowedKeys = new Set(["decision", "confidence_score", "evidence_refs", "blocking_risk", "reasoning"]);
-    const hasOnlyContractKeys = Object.keys(value).length === allowedKeys.size
-      && Object.keys(value).every((key) => allowedKeys.has(key));
-    const shapeValid = ["CALL", "PUT", "HOLD"].includes(value.decision)
-      && hasOnlyContractKeys
-      && Number.isFinite(value.confidence_score) && value.confidence_score >= 1 && value.confidence_score <= 100
-      && stringArray(value.evidence_refs)
-      && value.evidence_refs.length > 0 && value.evidence_refs.length <= 4
-      && new Set(value.evidence_refs).size === value.evidence_refs.length
-      && (!allowedEvidenceRefs || value.evidence_refs.every((reference: string) => allowedEvidenceRefs.has(reference)))
-      && (typeof value.blocking_risk === "string" || value.blocking_risk === null)
-      && (value.blocking_risk === null || value.blocking_risk.length <= 80)
-      && typeof value.reasoning === "string" && Boolean(value.reasoning.trim())
-      && value.reasoning.length <= 180;
-    if (!shapeValid) return false;
-    return true;
-  }
-  return validateCioModelPlan(value, allowedEvidenceRefs).ok;
+const councilContractFields = ["decision", "confidence_score", "evidence_refs", "blocking_risk", "reasoning"];
+
+const councilInvalidField = (value: any, allowedEvidenceRefs?: Set<string>): string | null => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "root_not_object";
+  if (Object.keys(value).length !== councilContractFields.length
+    || !councilContractFields.every(key => Object.hasOwn(value, key))) return "keys_exactly_five_required";
+  if (!["CALL", "PUT", "HOLD"].includes(value.decision)) return "decision";
+  if (!Number.isFinite(value.confidence_score) || value.confidence_score < 1 || value.confidence_score > 100) return "confidence_score";
+  const refs = value.evidence_refs;
+  if (!stringArray(refs) || refs.length < 1 || refs.length > 4 || new Set(refs).size !== refs.length) return "evidence_refs";
+  if (allowedEvidenceRefs && refs.some(ref => !allowedEvidenceRefs.has(ref))) return "evidence_refs_not_in_projection";
+  if (value.blocking_risk !== null && (typeof value.blocking_risk !== "string" || value.blocking_risk.length > 80)) return "blocking_risk";
+  if (typeof value.reasoning !== "string" || !value.reasoning.trim() || value.reasoning.length > 180) return "reasoning";
+  return null;
 };
 
 const sha256Text = async (value: string) => {
@@ -571,7 +563,7 @@ export const buildStructuredOpenRouterBody = (
     }
     : { require_parameters: true },
   // Azure accepts GPT-5 Mini JSON mode but rejects OpenRouter's json_schema wire
-  // contract. The response remains fail-closed: isStructuredOutputValid below
+  // contract. The response remains fail-closed: local schema validation below
   // still enforces the exact schema and snapshot-evidence contract before any
   // Council vote or CIO decision is accepted.
   response_format: isGpt5
@@ -707,10 +699,11 @@ export async function runStructuredOpenRouterRequest(input: {
       break;
     }
     const providerOrder = providerOrderForAttempt(input.callKind, input.model, attempt, retryIgnoredProviders);
+    const correction = input.callKind === "agent" ? attempts.at(-1)?.invalidField : null;
     const body = buildStructuredOpenRouterBody(
       input.callKind,
       input.model,
-      input.messages,
+      correction ? [...input.messages, { role: "user", content: `The previous JSON failed validation (${correction}). Return the complete five-field object, using only exact supplied snapshotFacts keys.` }] : input.messages,
       maxOutputTokens,
       providerOrder,
       retryIgnoredProviders,
@@ -971,7 +964,11 @@ export async function runStructuredOpenRouterRequest(input: {
       }
       const allowedEvidenceRefs = input.allowedEvidenceRefs ? new Set(input.allowedEvidenceRefs) : undefined;
       const postParseResult = input.postParseValidator?.(value);
-      if (!isStructuredOutputValid(input.callKind, value, allowedEvidenceRefs) || postParseResult?.ok === false) {
+      const cioContract = input.callKind === "cio" ? validateCioModelPlan(value, allowedEvidenceRefs) : null;
+      const invalidField = postParseResult?.ok === false ? postParseResult.invalidField
+        : input.callKind === "agent" ? councilInvalidField(value, allowedEvidenceRefs)
+        : cioContract?.ok === false ? cioContract.invalidField : null;
+      if (invalidField) {
         failureStatus = input.callKind === "agent" ? "model_output_schema_invalid" : "cio_schema_invalid";
         attempts.push({
           attempt,
@@ -981,7 +978,7 @@ export async function runStructuredOpenRouterRequest(input: {
           latencyMs: Math.max(0, Date.now() - startedAt),
           httpStatus: response.status,
           errorCategory: postParseResult?.ok === false ? "POST_PARSE_CONTRACT" : "SCHEMA_INVALID",
-          invalidField: postParseResult?.ok === false ? postParseResult.invalidField : null,
+          invalidField,
           finishReason: choice?.finish_reason || null,
           contentLength: content.length,
           responseHash: content ? await sha256Text(content) : null,
@@ -2916,6 +2913,7 @@ async function completeDegradedDecisionRun(
   run: DecisionRunRecord,
   reason: string,
   deliveryMode: SpxDeliveryMode,
+  positionWriteUnconfirmed = false,
 ) {
   const occurredAt = new Date().toISOString();
   const snapshot: MarketSnapshot = run.snapshot || {
@@ -2973,7 +2971,7 @@ async function completeDegradedDecisionRun(
   run.council = council;
   run.cioDecision = cioDecision;
   run.riskGate = riskGate;
-  run.finalDecision = { ...cioDecision, action: riskGate.action };
+  run.finalDecision = withFinalAction(cioDecision, riskGate);
   run.finalAction = riskGate.action;
   run.degraded = true;
   run.degradedReason = reason;
@@ -3013,7 +3011,7 @@ async function completeDegradedDecisionRun(
   }
   await store.persistDecision(run);
 
-  const message = formatTelegramDecisionMessage({ run, snapshot, council, cioDecision, riskGate });
+  const message = formatTelegramDecisionMessage({ run, snapshot, council, cioDecision, riskGate, positionWriteUnconfirmed });
   return dispatchSpxDecisionDelivery({
     runId: run.runId,
     message,
@@ -3364,6 +3362,7 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
   let runLockToken: string | null = null;
   let decisionStore: D1SpxDecisionStore | null = null;
   let decisionRun: DecisionRunRecord | null = null;
+  let positionWriteUnconfirmed = false;
   let activeRunId: string | null = null;
   const deliveryMode = options.deliveryMode || (options.debugReportPreview ? 'PREVIEW' : 'SEND');
   try {
@@ -3908,19 +3907,12 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
       };
     }
 
-    let riskGateResult = applyRiskGate(cioDecision, riskDirective, dailyMemory.currentPosition);
-    if (dailyMemory.currentPosition !== 'NONE' && riskGateResult.action === 'CLOSE' && riskDirective.disposition === 'PASS') {
-      riskGateResult = {
-        ...riskGateResult,
-        action: 'HOLD',
-        disposition: 'VETO_TO_HOLD',
-        reason: 'Execution exit veto: numeric invalidation/target or Risk Gate close requirement not met.',
-      };
-    }
+    riskDirective = resolveLiveExitDirective(cioDecision, riskDirective, dailyMemory.currentPosition);
     let executionLevels: NumericExecutionLevels | null = null;
-    if (dailyMemory.currentPosition === 'NONE' && (riskGateResult.action === 'OPEN_CALL' || riskGateResult.action === 'OPEN_PUT')) {
+    if (riskDirective.disposition === 'PASS' && dailyMemory.currentPosition === 'NONE' &&
+        (plannedTradeAction === 'OPEN_CALL' || plannedTradeAction === 'OPEN_PUT')) {
       const entryGate = passesDirectionalEntryGate({
-        action: riskGateResult.action,
+        action: plannedTradeAction,
         currentPrice: spxInd.currentClose,
         completedM5Bars: m5QuotesValid,
         plan: { buy_zone: cioDecision.executionPlan?.entryZone, stop_loss: cioDecision.executionPlan?.stop, targets: cioDecision.executionPlan?.targets },
@@ -3928,53 +3920,56 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
       });
       executionLevels = entryGate.levels;
       if (!entryGate.ok) {
-        riskGateResult = {
-          ...riskGateResult,
-          action: 'HOLD',
+        riskDirective = {
           disposition: 'VETO_TO_HOLD',
           reason: `Execution entry veto: ${entryGate.reason}`,
         };
       } else if (env.SPX_RECAP_DB) {
         const calibrationFrom = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1_000).toISOString().slice(0, 10);
         const calibration = await readFinalSignalPerformance(env.SPX_RECAP_DB, calibrationFrom, etDateStr);
-        const bucket = calibration.find((candidate) => candidate.action === riskGateResult.action && candidate.regime === trendDayContext.regime);
+        const bucket = calibration.find((candidate) => candidate.action === plannedTradeAction && candidate.regime === trendDayContext.regime);
         if (bucket && bucket.sampleCount >= 20 && ((bucket.hitRate ?? 0) < 55 || (bucket.averageReturn15m ?? 0) <= 0)) {
-          riskGateResult = {
-            ...riskGateResult,
-            action: 'HOLD',
+          riskDirective = {
             disposition: 'VETO_TO_HOLD',
             reason: `Calibration veto: ${bucket.action}/${bucket.regime} sample=${bucket.sampleCount} hit=${bucket.hitRate ?? 'N/A'} return15m=${bucket.averageReturn15m ?? 'N/A'}`,
           };
         }
       }
     }
+    const riskGateResult = applyRiskGate(cioDecision, riskDirective, dailyMemory.currentPosition);
     orchestratorPlan = {
       ...(orchestratorPlan as any),
       trade_action: riskGateResult.action,
-      risk_warning: riskDirective.disposition === 'PASS'
+      ...(riskGateResult.action === 'HOLD' || riskGateResult.action === 'CLOSE'
+        ? { buy_zone: null, stop_loss: null, targets: [] } : {}),
+      ...(riskGateResult.disposition !== 'PASS' ? { logic: riskGateResult.reason } : {}),
+      risk_warning: riskGateResult.disposition === 'PASS'
         ? (orchestratorPlan as any).risk_warning || 'No Risk Gate veto.'
-        : riskDirective.reason,
+        : riskGateResult.reason,
     };
+    positionWriteUnconfirmed = riskGateResult.action !== 'HOLD';
     decisionRun!.riskGate = riskGateResult;
     decisionRun!.finalAction = riskGateResult.action;
-    decisionRun!.finalDecision = { ...cioDecision, action: riskGateResult.action };
+    decisionRun!.finalDecision = withFinalAction(cioDecision, riskGateResult);
     await appendDecisionLifecycle(decisionStore!, decisionRun!, 'RISK_GATED', {
       cioAction: cioDecision.action,
       finalAction: riskGateResult.action,
+      positionBefore: dailyMemory.currentPosition,
+      positionDirective: riskGateResult.positionDirective,
       disposition: riskGateResult.disposition,
       reason: riskGateResult.reason,
       exitRuleStatus: numericExit?.reason || 'VERIFIED',
       automaticExitAvailable: !numericExit?.requiresReview,
     });
 
-    const finalPlannedAction = ((orchestratorPlan as any).trade_action || 'HOLD').toString().toUpperCase();
-    if (finalPlannedAction === 'OPEN_PUT' && intradayStructure.repeatedSupport) {
+    const tradeAction = riskGateResult.action;
+    if (tradeAction === 'OPEN_PUT' && intradayStructure.repeatedSupport) {
       orchestratorPlan = {
         ...(orchestratorPlan as any),
         take_profit: `${(orchestratorPlan as any).take_profit || 'N/A'} | Adaptive guard: ${intradayStructure.repeatedSupport.level} 是 M5 重複支撐，未接受下破前先收割，禁止死等更遠目標。`,
         risk_warning: `${(orchestratorPlan as any).risk_warning || ''} 重複支撐會製造反抽，PUT 要用 trailing stop。`.trim()
       };
-    } else if (finalPlannedAction === 'OPEN_CALL' && intradayStructure.repeatedResistance) {
+    } else if (tradeAction === 'OPEN_CALL' && intradayStructure.repeatedResistance) {
       orchestratorPlan = {
         ...(orchestratorPlan as any),
         take_profit: `${(orchestratorPlan as any).take_profit || 'N/A'} | Adaptive guard: ${intradayStructure.repeatedResistance.level} 是 M5 重複阻力，未接受上破前先收割，禁止死等更遠目標。`,
@@ -3983,7 +3978,6 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
     }
 
     // Update Memory based on Action
-    const tradeAction = (orchestratorPlan as any).trade_action || "HOLD";
     const currentPriceStr = spxInd.currentClose;
     const planSnapshotMeta = {
       runId,
@@ -4035,14 +4029,15 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
     }
 
     // Save Memory
-    const etNowDateStr = etTime.split(' ')[0].replace(/\//g, '-');
-    const dbKey = `spx_memory_${etNowDateStr}`;
-    await env.SPX_MEMORY.put(dbKey, JSON.stringify(dailyMemory), { expirationTtl: SPX_KV_RETENTION_SECONDS });
-    await persistRecapDayToD1(env, etNowDateStr, dailyMemory);
+    await putSpxKvWithRetry(env.SPX_MEMORY, memoryKey, JSON.stringify(dailyMemory), { expirationTtl: SPX_KV_RETENTION_SECONDS });
+    positionWriteUnconfirmed = false;
+    const recapPersisted = await persistRecapDayToD1(env, etDateStr, dailyMemory);
 
     await decisionStore!.persistDecision(decisionRun!);
     await appendDecisionLifecycle(decisionStore!, decisionRun!, 'PERSISTED', {
       finalAction: decisionRun!.finalAction,
+      positionAfter: dailyMemory.currentPosition,
+      recapPersisted,
       degraded: decisionRun!.degraded,
       degradedReason: decisionRun!.degradedReason,
     });
@@ -4081,8 +4076,8 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
     console.error('CRITICAL BOT ERROR:', e.message);
     if (decisionStore && decisionRun) {
       const failedStage = decisionRun.currentStage;
-      const reason = `pipeline_error:${failedStage}:${compactModelText(e?.message || String(e), 180)}`;
-      await completeDegradedDecisionRun(env, decisionStore, decisionRun, reason, deliveryMode).catch(async (persistError) => {
+      const reason = `pipeline_error:${failedStage}:${positionWriteUnconfirmed ? 'position_write_unconfirmed:' : ''}${compactModelText(e?.message || String(e), 180)}`;
+      await completeDegradedDecisionRun(env, decisionStore, decisionRun, reason, deliveryMode, positionWriteUnconfirmed).catch(async (persistError) => {
         console.error('[LEDGER] Failed to complete degraded pipeline run', persistError);
         decisionRun!.degraded = true;
         decisionRun!.degradedReason = reason;

@@ -30,7 +30,13 @@ export function buildSpxMarketSnapshot(input: SpxMarketSnapshotInput): MarketSna
   const spxAge = ageMs(input.spxLatestAt);
   const spxM5Age = ageMs(input.spxM5LatestAt);
   const vixAge = ageMs(input.vixLatestAt);
-  const gexDate = input.gexSnapshotAt ? new Date(input.gexSnapshotAt) : null;
+  // The delayed Board frame predates collection. Never restart its age at ingestion.
+  const frame = input.gexSummary?.canonical;
+  const lagMinutes = frame ? frame.collectedMinuteEt - frame.snapshotMinuteEt : 0;
+  const generated = Date.parse(frame?.generatedAt ?? input.gexSnapshotAt ?? "");
+  const observed = generated - lagMinutes * 60_000;
+  const gexDate = Number.isFinite(observed) && lagMinutes >= 0 && generated <= input.snapshotAt.getTime()
+    ? new Date(observed) : null;
   const gexAge = gexDate && Number.isFinite(gexDate.getTime()) ? ageMs(gexDate) : null;
   return {
     runId: input.runId, scheduledAt: input.scheduledAt.toISOString(), snapshotAt: input.snapshotAt.toISOString(),

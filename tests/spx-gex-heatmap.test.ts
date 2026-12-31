@@ -23,7 +23,7 @@ import {
   type SpxGexOptionChain,
   type SpxGexStrikeProfile,
 } from "../src/lib/spx-gex-heatmap";
-import { deriveNativeOptionExposureLevels } from "../src/lib/stocks-native-yahoo";
+import { deriveNativeOptionExposureLevels, NativeSpxGexYahooClient } from "../src/lib/stocks-native-yahoo";
 import {
   CboeD1Cache,
   CboeSpxGexDataClient,
@@ -921,6 +921,12 @@ describe("SPX GEX Cboe delayed source adapter", () => {
 
     assert.equal(chain.source?.label, "Cboe delayed cache stale");
     assert.equal(chain.source?.timestamp, "2026-06-24 05:12:52");
+    const intraday = createSpxGexIntradayDataClient({
+      db, now: new Date("2026-06-24T15:00:00Z"),
+      fetchJson: async () => { throw new Error("Cboe network down"); },
+      fallback: createFakeDataClient().client,
+    });
+    assert.equal((await intraday.getOptionsChain()).spot, 6000);
   });
 
   it("does not write normalized chains that exceed the D1 row guard", async () => {
@@ -2240,6 +2246,14 @@ const createFakeDataClient = () => {
 };
 
 describe("SPX GEX intraday automation runner", () => {
+  for (const [status, expectedCalls] of [[403, 1], [429, 1], [503, 2]]) {
+    it(`makes ${expectedCalls} Cboe request(s) on HTTP ${status}`, async t => {
+      const request = t.mock.method(globalThis, "fetch", async () => new Response(null, { status }));
+      await assert.rejects(new CboeSpxGexDataClient({}).getOptionsChain(), new RegExp(`HTTP ${status}`));
+      assert.equal(request.mock.callCount(), expectedCalls);
+    });
+  }
+
   const completeOpeningClient = () => {
     const { client, calls } = createFakeDataClient();
     client.getOptionsChain = async (expiry = expiries[0]) => {
@@ -2279,6 +2293,67 @@ describe("SPX GEX intraday automation runner", () => {
     assert.equal(stored.source.fallbackFrom, "Cboe delayed");
     assert.equal(getSpxGexOpeningCoverage(stored).pricedCount, 61);
     assert.equal(stored.generatedAt, "2026-05-27T13:45:00.000Z");
+  });
+
+  it("bounds Yahoo expiry bursts and collects all five chains without a separate chart quote", async () => {
+    const db = new MemoryD1();
+    const { client, calls } = createFakeDataClient();
+    let active = 0;
+    let peak = 0;
+    const requested: string[] = [];
+    client.getOptionsChain = async (expiry = expiries[0]) => {
+      requested.push(expiry);
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      return { ...buildOptionChain(expiry), quoteChange: { change: "+12.50", changePercent: "+0.21%" },
+        source: { provider: "yahoo", label: "Yahoo delayed" } };
+    };
+    await generateAndStoreSpxGexHeatmap({ db, dataClient: client, now: new Date("2026-05-27T14:00:00Z") });
+    const snapshot = await readSpxGexHeatmap(db, "2026-05-27", 585);
+    assert.deepEqual({ peak, quotes: calls.filter(call => call === "get_quotes").length }, { peak: 1, quotes: 0 });
+    assert.deepEqual(requested, expiries.slice(0, 5));
+    assert.equal(snapshot?.quote.changePercent, "+0.21%");
+  });
+
+  it("stops subsequent Yahoo batches on a rate limit and leaves the slot empty", async () => {
+    const db = new MemoryD1();
+    const { client } = createFakeDataClient();
+    const requested: string[] = [];
+    client.getOptionsChain = async (expiry = expiries[0]) => {
+      requested.push(expiry);
+      if (expiry === expiries[1]) throw new Error("Yahoo request failed HTTP 429.");
+      return { ...buildOptionChain(expiry), source: { provider: "yahoo", label: "Yahoo delayed" } };
+    };
+    await assert.rejects(generateAndStoreSpxGexHeatmap({
+      db, dataClient: client, now: new Date("2026-05-27T14:00:00Z"),
+    }), /HTTP 429/);
+    assert.deepEqual(requested, expiries.slice(0, 2));
+    assert.deepEqual(await listSpxGexHeatmapSessions(db, "2026-05-27"), []);
+  });
+
+  it("paces Yahoo chains, retries only the throttled expiry once and respects long Retry-After", async t => {
+    const waits: number[] = [];
+    const client = new NativeSpxGexYahooClient(async ms => { waits.push(ms); });
+    const requested: string[] = [];
+    const dates = expiries.map(value => Date.parse(value) / 1000);
+    t.mock.method(globalThis, "fetch", async (url: string) => {
+      if (url.includes("fc.yahoo.com")) return new Response("", { headers: { "Set-Cookie": "fixture=1" } });
+      if (url.includes("getcrumb")) return new Response("fixture");
+      const date = new URL(url).searchParams.get("date");
+      requested.push(date ?? "front");
+      if (requested.length === 2 || requested.length >= 4) {
+        return new Response("", { status: 429, headers: { "Retry-After": requested.length === 5 ? "60" : "4" } });
+      }
+      return Response.json({ optionChain: { result: [{ expirationDates: dates, quote: { symbol: "^SPX", regularMarketPrice: 6000 },
+        options: [{ expirationDate: date ? Number(date) : dates[0] }] }] } });
+    });
+    await client.getOptionsChain();
+    await client.getOptionsChain(expiries[1]);
+    await assert.rejects(client.getOptionsChain(expiries[2]), /HTTP 429/);
+    await assert.rejects(new NativeSpxGexYahooClient(async ms => { waits.push(ms); }).getOptionsChain(), /HTTP 429/);
+    assert.deepEqual(requested, ["front", String(dates[1]), String(dates[1]), String(dates[2]), "front"]);
+    assert.deepEqual(waits, [500, 4000, 500]);
   });
 
   it("fresh Yahoo fallback still rejects sparse opening coverage without persisting a baseline", async () => {

@@ -307,6 +307,7 @@ export interface SpxDecisionPipelineResult {
 }
 
 export interface TelegramDecisionMessageInput {
+  positionWriteUnconfirmed?: boolean;
   run: DecisionRunRecord;
   snapshot: MarketSnapshot;
   council: CouncilResult;
@@ -478,11 +479,24 @@ export function getCanonicalGexRiskDirective(
   return null;
 }
 
+const EXIT_VETO_REASON = "Execution exit veto: numeric invalidation/target or Risk Gate close requirement not met.";
+
+export function resolveLiveExitDirective(
+  cio: CioDecision, directive: RiskGateDirective, position: SpxPosition,
+): RiskGateDirective {
+  return position !== "NONE" && cio.action === "CLOSE" && directive.disposition === "PASS"
+    ? { disposition: "VETO_TO_HOLD", reason: EXIT_VETO_REASON }
+    : directive;
+}
+
 export function applyRiskGate(
   cioDecision: CioDecision,
   directive: RiskGateDirective,
   currentPosition: SpxPosition,
 ): RiskGateResult {
+  if (directive.disposition === "PASS" && cioDecision.action === "CLOSE" && currentPosition === "NONE") {
+    directive = { disposition: "VETO_TO_HOLD", reason: "no_open_position_to_close" };
+  }
   if (directive.disposition === "PASS") {
     return {
       action: cioDecision.action,
@@ -514,10 +528,12 @@ export function applyRiskGate(
   throw new Error(`Risk Gate cannot create directional action: ${String((directive as { disposition?: unknown }).disposition)}`);
 }
 
-const withFinalAction = (cio: CioDecision, risk: RiskGateResult): CioDecision => ({
+export const withFinalAction = (cio: CioDecision, risk: RiskGateResult): CioDecision => ({
   ...cio,
   decisionStatus: cio.decisionStatus || resolveSpxDecisionStatus(cio.modelStatus),
   action: risk.action,
+  ...(risk.action === "HOLD" || risk.action === "CLOSE"
+    ? { executionPlan: undefined, entry: null, invalidation: null, targets: [] } : {}),
   thesis: risk.disposition === "PASS" ? cio.thesis : `${cio.thesis} Risk Gate: ${risk.reason}`,
 });
 
@@ -570,6 +586,11 @@ const formatTelegramGexSection = (snapshot: MarketSnapshot): string[] => {
     ? `${summary.snapshotTimeEt} ET snapshot · ${summary.collectedTimeEt} ET collected`
     : summary.displayTimeLabel || "snapshot time unavailable";
   const freshnessLabel = freshness && freshness !== "OK" ? ` · ${freshness}` : "";
+  if (freshness === "STALE" || freshness === "MISSING") {
+    const limited = snapshot.facts["gex.collectionFailure"] === "YAHOO_HTTP_429";
+    return [`🛰️ GEX｜${timeLabel}${freshnessLabel}`,
+      `⚠️ ${limited ? "Yahoo 限流，" : ""}快照過期或時間無法核實，禁止方向性開倉。舊水平只供回看。`];
+  }
   const engine = summary.source?.match(/\(([^)]+)\)\s*$/)?.[1] || "canonical_snapshot";
   const gammaRegime = summary.gammaStatus === "positive_gamma"
     ? "✅ Positive Gamma · 波動受抑"
@@ -707,6 +728,16 @@ const formatCouncilAgentLines = (council: CouncilResult) => {
 
 export function formatTelegramDecisionMessage(input: TelegramDecisionMessageInput) {
   const { run, snapshot, council, cioDecision, riskGate, openPosition } = input;
+  if (input.positionWriteUnconfirmed) {
+    return `⚠️ 策略倉位寫入未確認，本輪操作暫停發布，請人工核對倉位。\n🔎 Run｜${run.runId}`;
+  }
+  const side = openPosition?.side ?? (riskGate.positionDirective === "FLAT_WAIT" ? "NONE"
+    : riskGate.positionDirective.endsWith("_PUT") ? "PUT" : "CALL");
+  if (positionDirectiveFor(riskGate.action, side) !== riskGate.positionDirective ||
+      (run.finalAction != null && run.finalAction !== riskGate.action) ||
+      (riskGate.disposition === "VETO_TO_HOLD" && riskGate.action !== "HOLD")) {
+    throw new Error(`inconsistent_position_directive:${run.runId}`);
+  }
   const tally = council.agents.reduce((result, agent) => {
     const bucket = councilAgentIsValid(agent) ? agent.decision : "INVALID";
     result[bucket] = (result[bucket] || 0) + 1;
@@ -769,6 +800,11 @@ export function formatTelegramDecisionMessage(input: TelegramDecisionMessageInpu
     if (riskGate.reason.startsWith("canonical_gex_schema_mismatch")) return "Canonical GEX schema 不相容，禁止方向性開倉";
     if (riskGate.reason.startsWith("canonical_gex_engine_mismatch")) return "GEX 計算版本未通過目前校驗，禁止方向性開倉";
     if (riskGate.reason === "end_of_day_flatten") return "收市前策略平倉；不留策略過夜倉";
+    if (riskGate.reason === "no_open_position_to_close") return "目前沒有策略持倉可平倉";
+    if (riskGate.reason === "Execution entry veto: m5_confirmation_failed") return "最近一支已收市五分鐘 K 線未確認入場方向";
+    if (riskGate.reason === EXIT_VETO_REASON) return "尚未觸發平倉條件，維持原有持倉";
+    if (/^EXIT_RULE_(UNKNOWN|DATA_UNAVAILABLE):/.test(riskGate.reason)) return "退出規則或行情無法驗證，自動止蝕判斷暫停，請人工核查";
+    if (riskGate.reason.endsWith(":canonical_gex_missing")) return "Canonical GEX 缺失，禁止方向性開倉";
     if (riskGate.disposition === "REQUIRE_CLOSE") return "安全條件要求關閉現有持倉";
     return "安全條件未通過，方向性交易已否決";
   })();
@@ -785,14 +821,16 @@ export function formatTelegramDecisionMessage(input: TelegramDecisionMessageInpu
     run.degraded ? `⚠️ 降級｜${councilFailureSummary(council, cioDecision)}` : null,
     decisionUnavailable
       ? `🧠 CIO｜⚫ 決策不可用 · ${decisionStatusLabel[decisionStatus]}`
-      : `🧠 CIO｜${actionEmoji[cioDecision.action]} ${cioDecision.action} · ${safeConfidence(cioDecision.confidence)}%`,
+      : cioDecision.action !== riskGate.action
+        ? `🧠 CIO 提議｜${actionLabel[cioDecision.action]}${riskGate.disposition === "VETO_TO_HOLD" ? "未獲批准" : ""} · 最終${positionActionLabel[riskGate.positionDirective]}`
+        : `🧠 CIO｜${actionEmoji[cioDecision.action]} ${cioDecision.action} · ${safeConfidence(cioDecision.confidence)}%`,
   ];
 
   const holdingPosition = riskGate.positionDirective === "HOLD_CALL" || riskGate.positionDirective === "HOLD_PUT";
   if (holdingPosition) {
     const sideLabel = riskGate.positionDirective === "HOLD_PUT" ? "Put" : "Call";
     lines.push(`⏸️ 計劃｜${decisionUnavailable ? `CIO 本輪不可用；既有 ${sideLabel} 只按已存風控處理。` : `維持現有 ${sideLabel}。`}`);
-    if (openPosition?.entryTime || openPosition?.entryPrice !== null) {
+    if (openPosition?.entryTime || openPosition?.entryPrice != null) {
       const entryPrice = openPosition?.entryPrice === null || openPosition?.entryPrice === undefined
         ? "N/A"
         : formatDisplayNumber(openPosition.entryPrice);

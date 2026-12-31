@@ -409,9 +409,12 @@ const fetchCboeJson = async () => {
         },
         signal: controller.signal,
       });
-      clearTimeout(timeoutId);
-
       if (!response.ok) {
+        if ([401, 403, 429].includes(response.status)) {
+          errors.push(`attempt ${attempt}: HTTP ${response.status}`);
+          await response.body?.cancel();
+          break;
+        }
         const text = await response.text();
         throw new Error(`HTTP ${response.status}: ${text.slice(0, 180)}`);
       }
@@ -423,13 +426,14 @@ const fetchCboeJson = async () => {
         fetchMs: Date.now() - started,
       };
     } catch (error) {
-      clearTimeout(timeoutId);
       const message = error instanceof Error ? error.message : String(error);
       errors.push(`attempt ${attempt}: ${message}`);
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
-  throw new Error(`Cboe delayed options request failed after ${CBOE_FETCH_ATTEMPTS} attempts: ${errors.join(" | ")}`);
+  throw new Error(`Cboe delayed options request failed: ${errors.join(" | ")}`);
 };
 
 export class CboeSpxGexDataClient implements SpxGexDataClient {
@@ -677,7 +681,7 @@ export const createSpxGexIntradayDataClient = (options: {
       fetchJson: options.fetchJson,
       now: options.now,
       cachePolicy: options.cachePolicy,
-      allowStaleCache: options.allowStaleCache,
+      allowStaleCache: options.allowStaleCache ?? false,
     });
   return new FallbackSpxGexDataClient({
     primary,

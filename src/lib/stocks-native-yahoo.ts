@@ -72,6 +72,7 @@ interface OptionLeg {
 interface OptionChain {
   symbol: string;
   spot: number;
+  quoteChange?: SpxGexOptionChain["quoteChange"];
   expiries: string[];
   selectedExpiry: string | null;
   calls: OptionLeg[];
@@ -195,7 +196,7 @@ const normalizeToolTicker = (params: Record<string, unknown>, fallback = DEFAULT
   );
 
 export class YahooDataError extends Error {
-  constructor(message: string, public status = 502) { super(message); }
+  constructor(message: string, public status = 502, readonly retryAfter: string | null = null) { super(message); }
 }
 
 export const yahooJson = async <T>(url: string, options: RequestInit = {}, maxBytes = 2 * 1024 * 1024) => {
@@ -208,7 +209,7 @@ export const yahooJson = async <T>(url: string, options: RequestInit = {}, maxBy
     },
   }, maxBytes);
   if (!response.ok) {
-    throw new YahooDataError(`Yahoo request failed HTTP ${response.status}.`, response.status === 429 ? 429 : 502);
+    throw new YahooDataError(`Yahoo request failed HTTP ${response.status}.`, response.status === 429 ? 429 : 502, response.headers.get("retry-after"));
   }
   try { return JSON.parse(text) as T; }
   catch { throw new YahooDataError("Yahoo response was not valid JSON."); }
@@ -221,6 +222,7 @@ const getYahooSession = async () => {
   const { response: cookieResponse } = await fetchBoundedText("https://fc.yahoo.com", {
     headers: { "User-Agent": YAHOO_UA },
   }, 64 * 1024);
+  if (cookieResponse.status === 429) throw new YahooDataError("Yahoo cookie request failed HTTP 429.", 429, cookieResponse.headers.get("retry-after"));
   const cookieHeaders = (cookieResponse.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() || [cookieResponse.headers.get("set-cookie") || ""];
   const pairs = cookieHeaders.flatMap(value => value.split(/,(?=\s*[^;,\s=]+=)/))
     .map(value => value.split(";")[0].trim()).filter(value => /^[^\s;,=]+=[^\s;,]+$/.test(value));
@@ -233,7 +235,7 @@ const getYahooSession = async () => {
     },
   }, 4096);
   if (!crumbResponse.ok) {
-    throw new YahooDataError(`Yahoo crumb request failed HTTP ${crumbResponse.status}.`, crumbResponse.status === 429 ? 429 : 502);
+    throw new YahooDataError(`Yahoo crumb request failed HTTP ${crumbResponse.status}.`, crumbResponse.status === 429 ? 429 : 502, crumbResponse.headers.get("retry-after"));
   }
   if (!/^[A-Za-z0-9._~+/=-]{1,256}$/.test(crumb.trim())) throw new YahooDataError("Yahoo returned an invalid session crumb.");
 
@@ -425,6 +427,10 @@ const fetchOptions = async (symbol: string, expiry?: string): Promise<OptionChai
   return {
     symbol: displaySymbol,
     spot: round(spot),
+    quoteChange: {
+      change: fmtSigned(toOptionalNumber(quote.regularMarketChange)),
+      changePercent: fmtPct(toOptionalNumber(quote.regularMarketChangePercent)),
+    },
     expiries,
     selectedExpiry,
     calls: (selected.calls || []).map(normalizeOptionLeg).filter((leg: OptionLeg | null): leg is OptionLeg => leg !== null),
@@ -1405,6 +1411,11 @@ const extractSpxGexMarketContext = (
 };
 
 export class NativeSpxGexYahooClient implements SpxGexDataClient {
+  // One client per collection. Keep successful expiries and spend at most one retry across all five.
+  private retried = false;
+  private started = false;
+  constructor(private readonly wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))) {}
+
   async getQuotes() {
     const quote = await fetchQuote("^SPX");
     return markdownQuoteTable([{ ...quote, symbol: "SPX" }]);
@@ -1416,7 +1427,21 @@ export class NativeSpxGexYahooClient implements SpxGexDataClient {
   }
 
   async getOptionsChain(expiry?: string): Promise<SpxGexOptionChain> {
-    return fetchOptions("^SPX", expiry);
+    if (this.started) await this.wait(500);
+    this.started = true;
+    try {
+      return await fetchOptions("^SPX", expiry);
+    } catch (error) {
+      if (!(error instanceof YahooDataError) || error.status !== 429 || this.retried) throw error;
+      const hint = error.retryAfter;
+      const delay = hint === null ? 3000 : /^\d+$/.test(hint) ? Number(hint) * 1000 : Date.parse(hint) - Date.now();
+      if (!Number.isFinite(delay) || delay > 8000) throw error;
+      this.retried = true;
+      const waitMs = Math.max(3000, delay);
+      console.warn("[SPX_GEX] Yahoo HTTP 429", { expiry: expiry ?? "front", waitMs });
+      await this.wait(waitMs);
+      return fetchOptions("^SPX", expiry);
+    }
   }
 
   async getOptions0Dte() {
