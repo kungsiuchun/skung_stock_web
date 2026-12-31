@@ -2332,6 +2332,21 @@ describe("SPX GEX intraday automation runner", () => {
     assert.deepEqual(await listSpxGexHeatmapSessions(db, "2026-05-27"), []);
   });
 
+  it("retries the throttled session step without re-fetching a cookie or recording request data", async t => {
+    const requests: string[] = [];
+    t.mock.method(globalThis, "fetch", async (url: string) => {
+      if (url.includes("fc.yahoo.com")) {
+        requests.push("cookie");
+        return new Response("", { headers: { "Set-Cookie": "fixture=1" } });
+      }
+      requests.push("crumb");
+      return new Response("", { status: 429 });
+    });
+    await assert.rejects(new NativeSpxGexYahooClient(async () => {}).getOptionsChain(),
+      { status: 429, details: { step: "crumb", expiry: "front", retry: "exhausted" } });
+    assert.deepEqual(requests, ["cookie", "crumb", "crumb"]);
+  });
+
   it("paces Yahoo chains, retries only the throttled expiry once and respects long Retry-After", async t => {
     const waits: number[] = [];
     const client = new NativeSpxGexYahooClient(async ms => { waits.push(ms); });
@@ -2350,8 +2365,10 @@ describe("SPX GEX intraday automation runner", () => {
     });
     await client.getOptionsChain();
     await client.getOptionsChain(expiries[1]);
-    await assert.rejects(client.getOptionsChain(expiries[2]), /HTTP 429/);
-    await assert.rejects(new NativeSpxGexYahooClient(async ms => { waits.push(ms); }).getOptionsChain(), /HTTP 429/);
+    await assert.rejects(client.getOptionsChain(expiries[2]),
+      { status: 429, details: { step: "chain", expiry: expiries[2], retry: "exhausted" } });
+    await assert.rejects(new NativeSpxGexYahooClient(async ms => { waits.push(ms); }).getOptionsChain(),
+      { status: 429, details: { step: "chain", expiry: "front", retry: "outside_budget" } });
     assert.deepEqual(requested, ["front", String(dates[1]), String(dates[1]), String(dates[2]), "front"]);
     assert.deepEqual(waits, [500, 4000, 500]);
   });

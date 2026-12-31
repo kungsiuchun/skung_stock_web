@@ -3,6 +3,7 @@ import { PERSONAS, ORCHESTRATOR_PROMPT, AUDIT_AGENT_PROMPT } from './prompts';
 import { readFinalSignalPerformance, readPendingFinalSignalOutcomes, updateFinalSignalOutcome, upsertFinalSignalOutcome, upsertRecapDay, type D1DatabaseLike } from '../src/lib/spx-recap-d1';
 import { generateAndStoreSpxGexHeatmap, getSpxGexGenerationStatus, readSpxGexHeatmap, SpxGexSnapshotValidationError, SpxGexOpeningCoverageError, toTelegramGexSummary, type SpxGexDataClient, type SpxGexHeatmapModel, type SpxGexTelegramSummary } from '../src/lib/spx-gex-heatmap';
 import { createSpxGexIntradayDataClient } from '../src/lib/spx-gex-cboe';
+import { SpxYahooRateLimit } from '../src/lib/stocks-native-yahoo';
 import {
   applyRiskGate,
   resolveLiveExitDirective,
@@ -4291,6 +4292,7 @@ async function runSpxGexHeatmapGeneration(env: Env, now: Date = new Date(), opti
     const retryableOpeningFailure = isOpeningSlot && isRetryableSpxGexOpeningFailure(failureCode);
     await collectionStore.appendStage(slotId, 'FAILED', {
       error: failureCode,
+      ...(error instanceof SpxYahooRateLimit ? { throttle: error.details } : {}),
       retryStatus: retryableOpeningFailure && attempt < 3 ? 'OPENING_RETRY_PENDING' : 'TERMINAL',
       collectionQuality: error instanceof SpxGexOpeningCoverageError ? null : dataClient.getCollectionQualitySummary?.() || null,
       ...(error instanceof SpxGexOpeningCoverageError ? { openingCoverage: error.coverage } : {}),

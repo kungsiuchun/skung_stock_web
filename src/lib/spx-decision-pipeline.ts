@@ -586,11 +586,13 @@ const formatTelegramGexSection = (snapshot: MarketSnapshot): string[] => {
     ? `${summary.snapshotTimeEt} ET snapshot · ${summary.collectedTimeEt} ET collected`
     : summary.displayTimeLabel || "snapshot time unavailable";
   const freshnessLabel = freshness && freshness !== "OK" ? ` · ${freshness}` : "";
+  const collectionFailure = snapshot.facts["gex.collectionFailure"];
+  const failureLabel = collectionFailure === "YAHOO_HTTP_429" ? "Yahoo 限流" : "本輪採集失敗";
   if (freshness === "STALE" || freshness === "MISSING") {
-    const limited = snapshot.facts["gex.collectionFailure"] === "YAHOO_HTTP_429";
     return [`🛰️ GEX｜${timeLabel}${freshnessLabel}`,
-      `⚠️ ${limited ? "Yahoo 限流，" : ""}快照過期或時間無法核實，禁止方向性開倉。舊水平只供回看。`];
+      `⚠️ ${collectionFailure ? failureLabel + "，" : ""}快照過期或時間無法核實，禁止方向性開倉。舊水平只供回看。`];
   }
+  const age = snapshot.sourceFreshness.canonicalGex?.ageMs;
   const engine = summary.source?.match(/\(([^)]+)\)\s*$/)?.[1] || "canonical_snapshot";
   const gammaRegime = summary.gammaStatus === "positive_gamma"
     ? "✅ Positive Gamma · 波動受抑"
@@ -599,6 +601,7 @@ const formatTelegramGexSection = (snapshot: MarketSnapshot): string[] => {
       : "Gamma regime 未知";
   const lines = [
     `🛰️ GEX｜${timeLabel}${freshnessLabel}`,
+    ...(collectionFailure ? [`⚠️ ${failureLabel}，沿用${age != null ? (age / 60_000).toFixed(1) + " 分鐘前的" : "已存"}快照。`] : []),
     `來源｜Canonical D1 · ${engine}`,
     `態勢｜${gammaRegime}`,
   ];
