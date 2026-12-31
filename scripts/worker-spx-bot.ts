@@ -5,6 +5,7 @@ import { generateAndStoreSpxGexHeatmap, getSpxGexGenerationStatus, readSpxGexHea
 import { createSpxGexIntradayDataClient } from '../src/lib/spx-gex-cboe';
 import {
   applyRiskGate,
+  resolveLiveExitDirective,
   withFinalAction,
   applyPositionTransitionGuard,
   dispatchSpxDecisionDelivery,
@@ -2912,6 +2913,7 @@ async function completeDegradedDecisionRun(
   run: DecisionRunRecord,
   reason: string,
   deliveryMode: SpxDeliveryMode,
+  positionWriteUnconfirmed = false,
 ) {
   const occurredAt = new Date().toISOString();
   const snapshot: MarketSnapshot = run.snapshot || {
@@ -3009,7 +3011,7 @@ async function completeDegradedDecisionRun(
   }
   await store.persistDecision(run);
 
-  const message = formatTelegramDecisionMessage({ run, snapshot, council, cioDecision, riskGate });
+  const message = formatTelegramDecisionMessage({ run, snapshot, council, cioDecision, riskGate, positionWriteUnconfirmed });
   return dispatchSpxDecisionDelivery({
     runId: run.runId,
     message,
@@ -3360,6 +3362,7 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
   let runLockToken: string | null = null;
   let decisionStore: D1SpxDecisionStore | null = null;
   let decisionRun: DecisionRunRecord | null = null;
+  let positionWriteUnconfirmed = false;
   let activeRunId: string | null = null;
   const deliveryMode = options.deliveryMode || (options.debugReportPreview ? 'PREVIEW' : 'SEND');
   try {
@@ -3904,17 +3907,12 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
       };
     }
 
-    let riskGateResult = applyRiskGate(cioDecision, riskDirective, dailyMemory.currentPosition);
-    if (dailyMemory.currentPosition !== 'NONE' && riskGateResult.action === 'CLOSE' && riskDirective.disposition === 'PASS') {
-      riskGateResult = applyRiskGate(cioDecision, {
-        disposition: 'VETO_TO_HOLD',
-        reason: 'Execution exit veto: numeric invalidation/target or Risk Gate close requirement not met.',
-      }, dailyMemory.currentPosition);
-    }
+    riskDirective = resolveLiveExitDirective(cioDecision, riskDirective, dailyMemory.currentPosition);
     let executionLevels: NumericExecutionLevels | null = null;
-    if (dailyMemory.currentPosition === 'NONE' && (riskGateResult.action === 'OPEN_CALL' || riskGateResult.action === 'OPEN_PUT')) {
+    if (riskDirective.disposition === 'PASS' && dailyMemory.currentPosition === 'NONE' &&
+        (plannedTradeAction === 'OPEN_CALL' || plannedTradeAction === 'OPEN_PUT')) {
       const entryGate = passesDirectionalEntryGate({
-        action: riskGateResult.action,
+        action: plannedTradeAction,
         currentPrice: spxInd.currentClose,
         completedM5Bars: m5QuotesValid,
         plan: { buy_zone: cioDecision.executionPlan?.entryZone, stop_loss: cioDecision.executionPlan?.stop, targets: cioDecision.executionPlan?.targets },
@@ -3922,22 +3920,23 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
       });
       executionLevels = entryGate.levels;
       if (!entryGate.ok) {
-        riskGateResult = applyRiskGate(cioDecision, {
+        riskDirective = {
           disposition: 'VETO_TO_HOLD',
           reason: `Execution entry veto: ${entryGate.reason}`,
-        }, dailyMemory.currentPosition);
+        };
       } else if (env.SPX_RECAP_DB) {
         const calibrationFrom = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1_000).toISOString().slice(0, 10);
         const calibration = await readFinalSignalPerformance(env.SPX_RECAP_DB, calibrationFrom, etDateStr);
-        const bucket = calibration.find((candidate) => candidate.action === riskGateResult.action && candidate.regime === trendDayContext.regime);
+        const bucket = calibration.find((candidate) => candidate.action === plannedTradeAction && candidate.regime === trendDayContext.regime);
         if (bucket && bucket.sampleCount >= 20 && ((bucket.hitRate ?? 0) < 55 || (bucket.averageReturn15m ?? 0) <= 0)) {
-          riskGateResult = applyRiskGate(cioDecision, {
+          riskDirective = {
             disposition: 'VETO_TO_HOLD',
             reason: `Calibration veto: ${bucket.action}/${bucket.regime} sample=${bucket.sampleCount} hit=${bucket.hitRate ?? 'N/A'} return15m=${bucket.averageReturn15m ?? 'N/A'}`,
-          }, dailyMemory.currentPosition);
+          };
         }
       }
     }
+    const riskGateResult = applyRiskGate(cioDecision, riskDirective, dailyMemory.currentPosition);
     orchestratorPlan = {
       ...(orchestratorPlan as any),
       trade_action: riskGateResult.action,
@@ -3948,26 +3947,29 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
         ? (orchestratorPlan as any).risk_warning || 'No Risk Gate veto.'
         : riskGateResult.reason,
     };
+    positionWriteUnconfirmed = riskGateResult.action !== 'HOLD';
     decisionRun!.riskGate = riskGateResult;
     decisionRun!.finalAction = riskGateResult.action;
     decisionRun!.finalDecision = withFinalAction(cioDecision, riskGateResult);
     await appendDecisionLifecycle(decisionStore!, decisionRun!, 'RISK_GATED', {
       cioAction: cioDecision.action,
       finalAction: riskGateResult.action,
+      positionBefore: dailyMemory.currentPosition,
+      positionDirective: riskGateResult.positionDirective,
       disposition: riskGateResult.disposition,
       reason: riskGateResult.reason,
       exitRuleStatus: numericExit?.reason || 'VERIFIED',
       automaticExitAvailable: !numericExit?.requiresReview,
     });
 
-    const finalPlannedAction = ((orchestratorPlan as any).trade_action || 'HOLD').toString().toUpperCase();
-    if (finalPlannedAction === 'OPEN_PUT' && intradayStructure.repeatedSupport) {
+    const tradeAction = riskGateResult.action;
+    if (tradeAction === 'OPEN_PUT' && intradayStructure.repeatedSupport) {
       orchestratorPlan = {
         ...(orchestratorPlan as any),
         take_profit: `${(orchestratorPlan as any).take_profit || 'N/A'} | Adaptive guard: ${intradayStructure.repeatedSupport.level} 是 M5 重複支撐，未接受下破前先收割，禁止死等更遠目標。`,
         risk_warning: `${(orchestratorPlan as any).risk_warning || ''} 重複支撐會製造反抽，PUT 要用 trailing stop。`.trim()
       };
-    } else if (finalPlannedAction === 'OPEN_CALL' && intradayStructure.repeatedResistance) {
+    } else if (tradeAction === 'OPEN_CALL' && intradayStructure.repeatedResistance) {
       orchestratorPlan = {
         ...(orchestratorPlan as any),
         take_profit: `${(orchestratorPlan as any).take_profit || 'N/A'} | Adaptive guard: ${intradayStructure.repeatedResistance.level} 是 M5 重複阻力，未接受上破前先收割，禁止死等更遠目標。`,
@@ -3976,7 +3978,6 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
     }
 
     // Update Memory based on Action
-    const tradeAction = (orchestratorPlan as any).trade_action || "HOLD";
     const currentPriceStr = spxInd.currentClose;
     const planSnapshotMeta = {
       runId,
@@ -4028,14 +4029,15 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
     }
 
     // Save Memory
-    const etNowDateStr = etTime.split(' ')[0].replace(/\//g, '-');
-    const dbKey = `spx_memory_${etNowDateStr}`;
-    await env.SPX_MEMORY.put(dbKey, JSON.stringify(dailyMemory), { expirationTtl: SPX_KV_RETENTION_SECONDS });
-    await persistRecapDayToD1(env, etNowDateStr, dailyMemory);
+    await putSpxKvWithRetry(env.SPX_MEMORY, memoryKey, JSON.stringify(dailyMemory), { expirationTtl: SPX_KV_RETENTION_SECONDS });
+    positionWriteUnconfirmed = false;
+    const recapPersisted = await persistRecapDayToD1(env, etDateStr, dailyMemory);
 
     await decisionStore!.persistDecision(decisionRun!);
     await appendDecisionLifecycle(decisionStore!, decisionRun!, 'PERSISTED', {
       finalAction: decisionRun!.finalAction,
+      positionAfter: dailyMemory.currentPosition,
+      recapPersisted,
       degraded: decisionRun!.degraded,
       degradedReason: decisionRun!.degradedReason,
     });
@@ -4074,8 +4076,8 @@ async function executeTradingDecisionRun(env: Env, now: Date = new Date(), optio
     console.error('CRITICAL BOT ERROR:', e.message);
     if (decisionStore && decisionRun) {
       const failedStage = decisionRun.currentStage;
-      const reason = `pipeline_error:${failedStage}:${compactModelText(e?.message || String(e), 180)}`;
-      await completeDegradedDecisionRun(env, decisionStore, decisionRun, reason, deliveryMode).catch(async (persistError) => {
+      const reason = `pipeline_error:${failedStage}:${positionWriteUnconfirmed ? 'position_write_unconfirmed:' : ''}${compactModelText(e?.message || String(e), 180)}`;
+      await completeDegradedDecisionRun(env, decisionStore, decisionRun, reason, deliveryMode, positionWriteUnconfirmed).catch(async (persistError) => {
         console.error('[LEDGER] Failed to complete degraded pipeline run', persistError);
         decisionRun!.degraded = true;
         decisionRun!.degradedReason = reason;

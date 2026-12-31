@@ -681,7 +681,7 @@ export const createSpxGexIntradayDataClient = (options: {
       fetchJson: options.fetchJson,
       now: options.now,
       cachePolicy: options.cachePolicy,
-      allowStaleCache: options.allowStaleCache,
+      allowStaleCache: options.allowStaleCache ?? false,
     });
   return new FallbackSpxGexDataClient({
     primary,

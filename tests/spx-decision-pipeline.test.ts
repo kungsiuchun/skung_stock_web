@@ -6,6 +6,8 @@ import {
   InMemorySpxDecisionStore,
   applyPositionTransitionGuard,
   applyRiskGate,
+  resolveLiveExitDirective,
+  formatTelegramDecisionMessage,
   withFinalAction,
   dispatchSpxDecisionDelivery,
   findMissingScheduledRuns,
@@ -20,6 +22,7 @@ import {
 } from "../src/lib/spx-decision-pipeline";
 import { buildSpxDecisionCockpitProjection } from "../src/lib/spx-decision-ledger";
 import { isStaleIncompleteDecisionStage } from "../src/lib/spx-decision-ledger";
+import { buildSpxMarketSnapshot } from "../src/lib/spx-market-snapshot";
 
 const replayFixture = JSON.parse(readFileSync(
   new URL("./fixtures/spx-2026-07-13-1445-et.json", import.meta.url),
@@ -630,6 +633,40 @@ test("position directives distinguish flat wait, hold, and Risk Gate required cl
   assert.equal(applyRiskGate(hold, { disposition: "REQUIRE_CLOSE", reason: "risk" }, "PUT").positionDirective, "CLOSE_PUT");
 });
 
+test("a vetoed CIO close keeps the original side across the next tick and rejects stale close headers", async () => {
+  for (const side of ["PUT", "CALL"] as const) {
+    const label = side === "PUT" ? "Put" : "Call";
+    const { dependencies, sent } = buildDependencies();
+    const hold = dependencies.cio.decide;
+    dependencies.cio.decide = async (...args) => ({ ...await hold(...args), action: "CLOSE", confidence: 80 });
+    dependencies.riskGate.evaluate = async (_, __, cio) =>
+      resolveLiveExitDirective(cio, { disposition: "PASS", reason: "clear" }, side);
+    const openPosition = { side, entryPrice: 7235.37, entryTime: "12:15", openingRunId: "original", targets: [], invalidation: null };
+    const { run } = await runSpxDecisionPipeline({
+      runId: "exit-veto-" + side, scheduledAt, currentPosition: side, openPosition,
+    }, dependencies);
+    assert.equal(run.cioDecision?.action, "CLOSE");
+    assert.equal(run.finalAction, "HOLD");
+    assert.equal(run.riskGate?.positionDirective, "HOLD_" + side);
+    assert.match(sent[0], /CIO 提議｜平倉未獲批准.*最終持有/);
+    assert.doesNotMatch(sent[0], /操作：平倉|不開倉|⚪ CLOSE/);
+    assert.throws(() => formatTelegramDecisionMessage({
+      run, snapshot, council: allHoldCouncil, cioDecision: run.cioDecision!, openPosition,
+      riskGate: { ...run.riskGate!, positionDirective: side === "PUT" ? "CLOSE_PUT" : "CLOSE_CALL" },
+    }), /inconsistent_position_directive/);
+    dependencies.cio.decide = hold;
+    await runSpxDecisionPipeline({
+      runId: "next-" + side, scheduledAt: new Date(scheduledAt.getTime() + 900_000), currentPosition: side, openPosition,
+    }, dependencies);
+    for (const message of sent) {
+      assert.ok(message.includes("操作：持有 " + label));
+      assert.match(message, /12:15 ET · SPX 7,235.37/);
+    }
+    assert.equal(sent.length, 2);
+    assert.equal(resolveLiveExitDirective(run.cioDecision!, { disposition: "REQUIRE_CLOSE", reason: "stop" }, side).disposition, "REQUIRE_CLOSE");
+  }
+});
+
 test("end-of-day Risk Gate closes an existing PUT and states the no-overnight policy in Telegram", async () => {
   const { dependencies, sent } = buildDependencies({
     riskGate: {
@@ -655,6 +692,12 @@ test("end-of-day Risk Gate closes an existing PUT and states the no-overnight po
   assert.equal(result.run.riskGate?.disposition, "REQUIRE_CLOSE");
   assert.equal(result.run.riskGate?.reason, "end_of_day_flatten");
   assert.equal(result.run.riskGate?.positionDirective, "CLOSE_PUT");
+  const warning = formatTelegramDecisionMessage({
+    run: result.run, snapshot, council: allHoldCouncil, cioDecision: result.run.cioDecision!,
+    riskGate: result.run.riskGate!, positionWriteUnconfirmed: true,
+  });
+  assert.match(warning, /倉位寫入未確認.*人工核對倉位/);
+  assert.doesNotMatch(warning, /平倉|持有|買入/);
   assert.match(sent[0] || "", /SPX: 7523\.96 操作：平倉 Put/);
   assert.match(sent[0] || "", /收市前策略平倉；不留策略過夜倉/);
   assert.doesNotMatch(sent[0] || "", /end_of_day_flatten/);
@@ -766,14 +809,33 @@ test("Risk Gate can pass, veto to HOLD, or require CLOSE, but cannot create/reve
   );
 });
 
+test("GEX ages from the delayed frame, never the newer collection or decision time", () => {
+  const generatedAt = "2026-12-31T18:00:00.000Z";
+  const freshness = (at: string) => buildSpxMarketSnapshot({
+    runId: "delayed", scheduledAt: new Date(at), snapshotAt: new Date(at),
+    facts: {}, replayEvidence: null, boardDeepLink: null, gexFallbackFrom: "Cboe delayed",
+    dataQuality: { overallStatus: "OK", warnings: [], hardBlocks: [] },
+    gexSummary: { canonical: {
+      snapshotId: "delayed", generatedAt, tradingDate: "2026-12-31", schemaVersion: 1, provider: "yahoo",
+      snapshotMinuteEt: 765, collectedMinuteEt: 780, snapshotTimeEt: "12:45", collectedTimeEt: "13:00",
+      replayGrade: "NORMALIZED_CANONICAL", sourceTimestamp: null, fallbackFrom: "Cboe delayed", payloadHash: "test", dataQuality: null,
+    } },
+  }).sourceFreshness.canonicalGex;
+  assert.equal(freshness("2026-12-31T18:20:00Z").status, "FALLBACK");
+  assert.equal(freshness("2026-12-31T18:20:01Z").status, "STALE");
+  assert.equal(freshness("2026-12-31T19:00:00Z").ageMs, 75 * 60_000);
+  assert.equal(freshness("2026-12-31T17:59:00Z").status, "MISSING");
+});
+
 test("directional CIO evidence that cites stale canonical GEX is vetoed to DEGRADED HOLD", async () => {
   const staleGexSnapshot: MarketSnapshot = {
     ...snapshot,
     runId: "stale-gex-direction",
-    facts: { ...snapshot.facts, "gex.gammaFlip": 7510 },
+    facts: { ...snapshot.facts, "gex.gammaFlip": 7510, "gex.collectionFailure": "YAHOO_HTTP_429" },
+    gexSummary: { spot: 7523, gammaFlipLevel: 7510, snapshotTimeEt: "14:00", collectedTimeEt: "14:15" },
     sourceFreshness: {
       ...snapshot.sourceFreshness,
-      cboeD1: {
+      canonicalGex: {
         source: "Canonical SPX GEX Board snapshot",
         observedAt: "2026-07-13T18:00:00.000Z",
         ageMs: 45 * 60_000,
@@ -805,7 +867,7 @@ test("directional CIO evidence that cites stale canonical GEX is vetoed to DEGRA
       },
     },
   };
-  const { dependencies, store } = buildDependencies({
+  const { dependencies, store, sent } = buildDependencies({
     marketData: { load: async () => staleGexSnapshot },
     cio: {
       decide: async () => ({
@@ -834,6 +896,8 @@ test("directional CIO evidence that cites stale canonical GEX is vetoed to DEGRA
   assert.equal(result.run.riskGate?.disposition, "VETO_TO_HOLD");
   assert.equal(result.run.degraded, true);
   assert.match(result.run.degradedReason || "", /canonical_gex_stale/);
+  assert.match(sent[0], /Yahoo 限流/);
+  assert.doesNotMatch(sent[0], /現價在上方|現價在下方/);
   assert.equal(store.getRun("stale-gex-direction")?.snapshot?.replayGrade, "NORMALIZED_CANONICAL");
   assert.equal(store.getRun("stale-gex-direction")?.snapshot?.replayEvidence?.gex?.payloadHash, "fnv1a64:test");
 });

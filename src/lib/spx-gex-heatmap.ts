@@ -2750,9 +2750,10 @@ const buildFromStructuredChains = async (options: {
     chains.push(frontChain);
     pending.shift();
   }
-  const batchSize = isYahoo ? 2 : DEFAULT_EXPIRY_COUNT;
-  for (let start = 0; start < pending.length; start += batchSize) {
-    chains.push(...await Promise.all(pending.slice(start, start + batchSize).map(fetchExpiry)));
+  if (isYahoo) {
+    for (const expiry of pending) chains.push(await fetchExpiry(expiry));
+  } else {
+    chains.push(...await Promise.all(pending.map(fetchExpiry)));
   }
   const source = chains.find((chain) => chain.source)?.source;
   await options.onFetched?.({

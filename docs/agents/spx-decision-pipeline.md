@@ -15,6 +15,8 @@ the scheduler Durable Object, D1 ledger, or Telegram delivery.
 - Keep the pre-risk CIO plan in `cio_decision_json`. New final HOLD/CLOSE
   records omit proposed entry levels. Record the final gate reason on a veto
   and derive the position directive from the final action and held side.
+  A vetoed exit retains the original side. If a position-changing KV write is
+  unconfirmed, publish only a reconciliation warning. A decision is not a fill.
 - Diagnostics support `run_id`, `retry_run_id`, and `lifecycle_date`. Telegram
   succeeds only when a `message_id` is persisted; logs prove nothing.
 - Manual/debug runs are preview-only unless `deliver` is explicit. Scheduled
@@ -82,6 +84,11 @@ the scheduler Durable Object, D1 ledger, or Telegram delivery.
   executes the existing schema/35-minute Risk Gate. Record the collection failure
   in decision facts and warnings; never relabel a retained snapshot as newly
   collected. Storage/budget/runtime exhaustion still stops immediately.
+- Measure the 35-minute cutoff from the delayed Board frame, including the lag
+  between the snapshot and collection. Never promote stale Cboe cache entries
+  to new intraday frames. Fetch Yahoo expiries serially, with one shared 429
+  retry per collection. Respect Retry-After and stop if it exceeds eight seconds.
+  Do not publish stale levels as current directional commentary.
 - A decision completed after collection failure is a DEGRADED scheduler tick:
   advance to the next quarter-hour without replay, retaining failure evidence.
   Watchdog reconciliation distinguishes absent invocations from observed blocked
